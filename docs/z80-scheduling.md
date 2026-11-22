@@ -30,10 +30,12 @@ are retained. This contract describes target scheduling, not recovered PCE code.
    refill calls. Saved registers and reader state allow RAM-only chip delivery
    during a refill; actual ROM reads still honor PROTECT. Busy patch/SFX contexts
    retain their delivery guards. The retired refill-stack canary remains intact.
-7. Pending audio work takes priority over another control command when at least
-   two ticks are pending. Command order and the 16-entry command ring are retained;
-   a saturated sender receives the existing backpressure refusal instead of
-   starving the audio clock. Gain writes serialize one physical voice at a time.
+7. Each main-loop pass services PCM, then at most one control command, then at
+   most one pending music tick. Commands and ticks cannot starve each other.
+   Command order, the 16-entry command ring, the 32-tick overflow fault and
+   sender backpressure are retained. Gain writes serialize one physical voice
+   at a time. A backlog of two music ticks no longer suppresses host commands:
+   that rule could fill the command ring during a per-display fade.
 
 ## Revision 13 compiler contract
 
@@ -98,3 +100,27 @@ encountered 13 existing example-bank failures at the converter's 192-byte row
 limit; executing the committed pre-change compiler against that same example
 bank reproduces the failure. The additional obsolete coroutine-latch assertion
 was updated to inspect the direct restore latch and passes its focused check.
+
+
+## Startup fade backpressure regression
+
+Bonk2Gen production716 reproduces a command-ring refusal during the title fade:
+Start at displays300 and330, then difficulty confirmation at420. The old
+pending>=2 command gate allows the16-entry ring to fill, and the game reports
+"Startup audio service missing". The driver fault byte remains zero: the
+failure is a refused command, not a missing song. Both BlastEm (user report)
+and Genesis Plus GX reproduce the startup failure.
+
+The fix removes that gate and retains one-command/one-tick arbitration. It does
+not alter gain application, chip busy waits, PCM service, queued command order,
+source fade steps or clock consumption. Carrier-only writes and other driver
+experiments were not retained.
+
+Reproduction and evidence limits: Bonk2Gen tools/test_startup_audio.py executes
+ordinary controller input through the real title and difficulty frontend.
+Its three cold difficulty cases and warm reset pass with no driver faults or
+PCM underruns. Maximum observed command occupancy is12; pending ticks peak
+at18 cold and19 warm (below the unchanged32-tick fault limit). All24 existing
+startup-mode cases pass. Two separate18000-display captures of stages0:1 and3:2
+have no driver fault/underrun and peak at4/5 pending ticks. These are software
+emulator observations, not stock-hardware or arbitrary-overload guarantees.

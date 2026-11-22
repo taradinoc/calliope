@@ -59,9 +59,7 @@ main:
         LD A,(PROTECT)
         OR A
         JR NZ,main
-        LD A,(PENDING)
-        CP 2
-        CALL C,commands ; preserve audio progress under control-ring backpressure
+        CALL commands ; one command, then one pending tick: neither can starve
         RST $08
         LD A,(PENDING)
         OR A
