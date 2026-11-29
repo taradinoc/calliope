@@ -49,6 +49,7 @@ class SgdkIncremental(unittest.TestCase):
             shutil.copytree(ROOT/'examples/minimal/audio', root/'audio')
             (root/'src').mkdir();(root/'res').mkdir()
             source = (ROOT/'examples/minimal/src/main.c').read_text()
+            (root/'src/unrelated.c').write_text('int unrelated_probe(void) { return 3; }\n')
             (root/'src/main.c').write_text('#include "res/data.h"\n#include "expected.h"\n_Static_assert(sizeof(fixture_data)==EXPECTED_BYTES,"stale resource header");\n'+source)
             (root/'expected.h').write_text('#define EXPECTED_BYTES 32\n')
             (root/'res/data.res').write_text('BIN fixture_data "data.bin" 2\n')
@@ -74,6 +75,25 @@ class SgdkIncremental(unittest.TestCase):
             idle = build()
             self.assertNotIn('python', idle.lower())
             self.assertEqual(before, {p: p.stat().st_mtime_ns for p in before})
+            # Rechecking unchanged audio inputs must not force another link.
+            rom=root/('out/release/rom.out' if output_variable=='OUT_DIR' else 'out/rom.out')
+            linked=rom.stat().st_mtime_ns
+            time.sleep(1.1);(root/'audio/manifest.json').touch()
+            self.assertIn('configure.py',build())
+            self.assertEqual(rom.stat().st_mtime_ns,linked)
+            self.assertNotIn('python',build().lower())
+            # Bootstrap edges must not make every object consume bank headers.
+            objects=root/('out/release/src' if output_variable=='OUT_DIR' else 'out/src')
+            unrelated=(objects/'unrelated.o').stat().st_mtime_ns
+            for header in ('audio.h','clp_ids.h'):
+                previous=(objects/'main.o').stat().st_mtime_ns
+                time.sleep(1.1)
+                path=root/'out/calliope'/header
+                path.write_text(path.read_text()+'\n')
+                build()
+                self.assertGreater((objects/'main.o').stat().st_mtime_ns,previous)
+                self.assertEqual((objects/'unrelated.o').stat().st_mtime_ns,unrelated)
+                self.assertNotIn('python',build().lower())
             time.sleep(1.1)
             (root/'res/data.bin').write_bytes(bytes(range(64)))
             (root/'expected.h').write_text('#define EXPECTED_BYTES 64\n')

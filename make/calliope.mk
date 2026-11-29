@@ -85,7 +85,7 @@ $(filter-out $(CLP_RESOURCE_OBJS),$(OBJS)) $(RES_RS): $(CLP_CONFIG_H)
 CLP_DRIVER_OBJ := $(CLP_OUT)/$(CALLIOPE_DRIVER_ASM:.s=.o)
 OBJS := $(OBJS) $(filter-out $(OBJS),$(CLP_DRIVER_OBJ))
 $(CLP_DRIVER_OBJ): $(CALLIOPE_DRIVER_ASM) $(CLP_CONFIG_H)
-$(CLP_OUT)/rom.out: $(CLP_DRIVER_OBJ) $(CLP_STAMP)
+$(CLP_OUT)/rom.out: $(CLP_DRIVER_OBJ) | $(CLP_STAMP)
 $(CLP_OUT)/cmd_: $(CLP_DRIVER_OBJ)
 
 # Optional generated includes compile library sources in the consumer without
@@ -108,7 +108,9 @@ OBJS := $(OBJS) $(filter-out $(OBJS),$(CLP_BANK_OBJ))
 $(CLP_OUT)/cmd_: $(CLP_BANK_OBJ)
 $(CLP_OUT)/rom.out: $(CLP_BANK_OBJ)
 $(CLP_BANK_OBJ): $(CALLIOPE_BUILD_DIR)/bank.s $(CLP_CONFIG_H)
-$(filter-out $(CLP_RESOURCE_OBJS),$(OBJS)): $(CALLIOPE_BUILD_DIR)/audio.h $(CALLIOPE_BUILD_DIR)/clp_ids.h
+# Bootstrap generated headers before compilation. Compiler depfiles own content
+# changes: a bank-size/ID change must not recompile unrelated game objects.
+$(filter-out $(CLP_RESOURCE_OBJS),$(OBJS)): | $(CALLIOPE_BUILD_DIR)/audio.h $(CALLIOPE_BUILD_DIR)/clp_ids.h
 # Order verification after SGDK padding, and remember successful verification.
 CLP_VERIFY := $(CALLIOPE_BUILD_DIR)/verified.stamp
 $(CLP_VERIFY): $(CLP_OUT)/rom.bin $(CLP_OUT)/symbol.txt $(CALLIOPE_BUILD_DIR)/calliope_config.json $(CALLIOPE_BUILD_DIR)/bank.bin $(CALLIOPE_HOME)/tools/consumer.py $(CALLIOPE_HOME)/tools/clpconvert.py | padROM

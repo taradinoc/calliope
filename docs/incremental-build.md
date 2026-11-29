@@ -51,6 +51,13 @@ stamp and output inventory. Deleting an output or its dependency metadata
 regenerates it. Byte-identical products keep their timestamps, and a failed
 preparation invalidates the stamp so the next build retries.
 
+Generated `audio.h` and `clp_ids.h` are order-only bootstrap prerequisites for
+objects. Compiler depfiles track their actual consumers, so a bank-size or ID
+change recompiles code that includes those headers without recompiling every
+game object. Consumers must retain SGDK's generated compiler depfiles. The
+configuration completion stamp orders linking but does not itself force a
+link: byte-identical audio regeneration retains the linked cartridge.
+
 Linked-bank validation depends on the ROM, symbols, prepared bank,
 configuration, and validator. It runs after padding and records successful
 completion. An unchanged release build invokes no Calliope Python scripts and
