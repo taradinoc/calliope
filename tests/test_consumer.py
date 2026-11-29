@@ -13,7 +13,7 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'tools'))
 import clpconvert
 from calliope.furnace import parse,Cell,FormatError
-from calliope.compiler import compile_bank,fm_patch
+from calliope.compiler import compile_bank,fm_patch,integer
 from calliope.macros import sequences
 from calliope.register_psg import compile_register_psg
 from calliope.psg import tone_period
@@ -24,6 +24,24 @@ class Consumer(unittest.TestCase):
     def tearDown(self):self.tmp.cleanup()
     def module(self,version=156,kind=3,notes=(105,106),channels=(0,)):
         p=self.root/'source.fur';p.write_bytes(make(version,kind,notes=notes,event=False,track_channels=channels));return parse(p)
+    def test_integer_error_includes_rejected_value(self):
+        for value in (-1,129,1.5,True,'129'):
+            with self.subTest(value=value),self.assertRaises(FormatError) as error:integer(value,0,127,'volume')
+            self.assertIn('expected integer 0..127',str(error.exception));self.assertIn('got '+repr(value),str(error.exception))
+    def test_later_song_volume_error_names_source_and_value(self):
+        good=self.module(232,0x83,notes=(108,));bad=copy.deepcopy(good)
+        bad.patterns={(0,0,0):{0:Cell(108,0,129)}}
+        bad_path=self.root/'broken song.fur';bad_path.write_bytes((self.root/'source.fur').read_bytes())
+        manifest=self.root/'bank.json';manifest.write_text(json.dumps({'version':1,'z80_schedule':True,'songs':[
+            {'id':1,'name':'first','source':'source.fur','voices':[{'channel':0,'slot':'fm0'}]},
+            {'id':2,'name':'broken','source':bad_path.name,'voices':[{'channel':0,'slot':'fm0'}]}]}))
+        with patch('calliope.compiler.parse',side_effect=[good,bad]),self.assertRaises(FormatError) as error:compile_bank(manifest)
+        message=str(error.exception);self.assertIn(str(bad_path.resolve()),message);self.assertNotIn(str((self.root/'source.fur').resolve()),message)
+        self.assertIn('volume: expected integer 0..127 (got 129)',message)
+        output=self.root/'compiled.bin';stderr=io.StringIO()
+        with patch('calliope.compiler.parse',side_effect=[good,bad]),patch.object(sys,'argv',['clpconvert','compile',str(manifest),'--output',str(output)]),contextlib.redirect_stderr(stderr):
+            self.assertEqual(clpconvert.main(),1)
+        self.assertIn(str(bad_path.resolve()),stderr.getvalue());self.assertIn('(got 129)',stderr.getvalue());self.assertFalse(output.exists())
     def test_patr_matches_modern_patterns(self):
         legacy=self.module();modern=self.module(232)
         self.assertEqual(legacy.channels,modern.channels)

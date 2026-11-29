@@ -56,8 +56,20 @@ def finalize(rom, symbols, config, symbol):
     address = int(match[1], 16)
     path = Path(rom)
     data = bytearray(path.read_bytes())
-    if address % 32768 or address + 32 > len(data) or len(data) > 0x400000:
-        raise ValueError("Bank alignment or cartridge ROM bounds invalid")
+    if len(data) > 0x400000:
+        raise ValueError(
+            f"{path}: cartridge ROM is {len(data):,} bytes; exceeds the "
+            f"4 MiB limit (4,194,304 bytes) by {len(data) - 0x400000:,} bytes"
+        )
+    if address % 32768:
+        raise ValueError(
+            f"{path}: bank {symbol} at 0x{address:06X} is not aligned to 32,768 bytes"
+        )
+    if address + 32 > len(data):
+        raise ValueError(
+            f"{path}: bank {symbol} header at 0x{address:06X}..0x{address + 32:06X} "
+            f"is outside the {len(data):,}-byte cartridge ROM"
+        )
     if data[address : address + 4] != b"BGM1" or data[address + 4] not in (12, 13) or data[address + 5]:
         raise ValueError("Linked bank revision mismatch")
     if data[address + 4] == 13 and settings.get("hybrid"):
@@ -71,6 +83,11 @@ def finalize(rom, symbols, config, symbol):
         raise ValueError("Linked bank region mismatch")
     # Compare the whole linked bank, not just its signature, to detect stale links.
     bank = (Path(config).parent / "bank.bin").read_bytes()
+    if address + len(bank) > len(data):
+        raise ValueError(
+            f"{path}: bank {symbol} at 0x{address:06X} is {len(bank):,} bytes; "
+            f"extends past the cartridge ROM by {address + len(bank) - len(data):,} bytes"
+        )
     if data[address : address + len(bank)] != bank:
         raise ValueError("Linked bank contents differ from the prepared bank")
     if len(data) % 2:

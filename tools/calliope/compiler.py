@@ -69,7 +69,7 @@ SLOTS = {
 
 def integer(v, low, high, label):
     if type(v) != int or not low <= v <= high:
-        raise FormatError(f"{label}: expected integer {low}..{high}")
+        raise FormatError(f"{label}: expected integer {low}..{high} (got {v!r})")
     return v
 
 
@@ -424,6 +424,22 @@ def compile_bank(
     manifest, region="ntsc", *, base_dir=None, pcm_timer=None, progress=None
 ):
     """Compile a path or an in-memory document without writing source files."""
+    source = [None if isinstance(manifest, dict) else Path(manifest).resolve()]
+    try:
+        return _compile_bank(
+            manifest, region, base_dir=base_dir, pcm_timer=pcm_timer,
+            progress=progress, source_context=source,
+        )
+    except FormatError as error:
+        if source[0] is None or str(error).startswith(str(source[0]) + ":"):
+            raise
+        raise FormatError(f"{source[0]}: {error}") from error
+
+
+def _compile_bank(
+    manifest, region="ntsc", *, base_dir=None, pcm_timer=None, progress=None,
+    source_context,
+):
     if region not in ("ntsc", "pal"):
         raise FormatError("invalid region")
     timer = TIMER_A if pcm_timer is None else pcm_timer
@@ -457,9 +473,12 @@ def compile_bank(
         return {"offset": offset, "loop": 0 if loop is None else offset + loop}
 
     for category in ("songs", "sfx"):
+        source_context[0] = path
         if len(m.get(category, [])) > 255:
             raise FormatError("too many resources in bank")
         for index, item in enumerate(m.get(category, [])):
+            source = (path.parent / item["source"]).resolve()
+            source_context[0] = source
             if progress:
                 progress(
                     category,
@@ -467,7 +486,6 @@ def compile_bank(
                     len(m.get(category, [])),
                     item.get("name", "unnamed"),
                 )
-            source = (path.parent / item["source"]).resolve()
             dependencies.append(str(source))
             attenuation = integer(
                 item.get("fm_attenuation", 0), 0, 127, "FM attenuation"
@@ -1914,6 +1932,7 @@ def compile_bank(
                 )
                 + steal_ranks
             )
+    source_context[0] = path
     if timer == 1020 and len(patches) > 63:
         raise FormatError("hybrid bank exceeds 63 resident FM patches")
     patchaddr = pack.add(b"".join(patches) if patches else bytes(32))

@@ -1,5 +1,14 @@
 # Incremental consumer builds
 
+Bank compilation errors identify the resolved input file being compiled.
+Integer validation reports both the allowed range and the rejected value,
+for example `music-23.fur: volume: expected integer 0..127 (got 129)`.
+This context propagates through the converter CLI and SGDK configure step;
+manifest-level failures identify the manifest instead of the last resource.
+Linked-ROM validation distinguishes cartridge size overflow, bank alignment,
+and a bank/header outside the ROM. Messages include the actual byte count or
+address and the required limit, including the number of bytes over the limit.
+
 Calliope supports GNU Make 3.81. For an SGDK consumer, set `GDK` and
 `CALLIOPE_HOME`, then use:
 
