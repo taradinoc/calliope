@@ -370,3 +370,36 @@ Descriptor kind9 uses byte7 for physical resource bits0..7 and byte11 for bit8 (
 ### Reproduction and evidence limits
 
 `test_fm_sfx.py` checks mixed descriptors and coupled-noise reservations for NTSC and PAL. Bonk2Gen `tools/test_mixed_sfx.py` checks assembled pure-Z80 acquisition, equal-priority refusal, preemption, cancellation and natural completion in Genesis Plus GX. These checks do not establish stock-hardware timing or audible fidelity. The hybrid adapter check currently cannot compile the example bank because a music row exceeds192 bytes; hybrid playback remains unverified.
+
+
+### Partial completion of one-shot mixed effects
+
+One-shot mixed effects release a track on its final hard note cut (note180).
+Release notes (181) and ordinary rests do not relinquish ownership. Tracks with
+control/delay effects on that final cut retain whole-effect ownership; FF and
+noise-mode20 are allowed. A looping effect retains its full resource set.
+For source-derived endpoints or tracks without a final cut, the manifest can
+supply `"channel_ends": {"0": [0, 141], "9": [0, 151]}`. Keys are Furnace
+channel indices, values are played order/row coordinates. This overrides final-cut
+inference for those tracks. The compiler omits later local track writes, retaining
+global FF termination. Coupled noise releases both noise and its tone3 rate
+resource together. When all tracks complete, the instance ends.
+
+The stream encodes resource retirement as13 followed by80 OR physical slot.
+Normal OFF operands are unchanged. Rebuild compiler, driver and banks together.
+A released resource becomes available immediately; stopping or preempting any
+remaining resource still ends the remaining effect. Already released channels
+owned by another effect are unaffected. Music continues sequencing while stolen
+and resumes only on a fresh note; held envelopes are not restarted.
+
+#### Reproduction and evidence limits
+
+`test_fm_sfx.py` checks NTSC/PAL final-cut timing and coupled resource release.
+Bonk2Gen `tools/test_mixed_sfx.py` checks the assembled Z80: four FM resources
+release while the noise pair remains owned, a new FM effect can use a released
+resource, and stopping the noise tail preserves the new owner. Existing priority,
+refusal, full preemption, natural completion and meat retrigger checks also pass.
+The compiler decoder was compacted to fit the existing1700h code ceiling; no
+RAM region or clock budget was enlarged. Pure-Z80 cartridge build, adapter checks and all four Bonk2Gen cold/warm
+startup-audio cases pass without driver faults or PCM underruns. Hybrid implementation is updated, but hybrid playback and physical
+hardware remain unverified. Music note/envelope restoration remains unchanged.

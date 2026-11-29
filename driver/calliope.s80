@@ -522,32 +522,28 @@ decode_normal:
         CP $20
         JP Z,event_op
         RST $30
-        CP $30
-        JP Z,psg_op
-        CP $31
-        JP Z,pcm_op
-        CP $32
-        JP Z,pcm_off_op
-        CP $33
-        JP Z,noise_note
-        CP $35
-        JP Z,psg_update_op
-        CP $37
-        JP Z,level_op
-        CP $36
-        JP Z,pitch_op
-        CP $34
-        JP Z,clock_change
-        CP $39
-        JP Z,lfo_op
-        CP $3A
-        JP Z,prefetch_queue_op
-        CP $3B
-        JP Z,patch_short_op
-        CP $FD
+        SUB $30
+        CP 12
+        JR NC,decode_high_other
+        ADD A,A
+        LD E,A
+        LD D,0
+        LD HL,decode_high_table
+        ADD HL,DE
+        LD E,(HL)
+        INC HL
+        LD D,(HL)
+        EX DE,HL
+        JP (HL)
+decode_high_table:
+        DW psg_op,pcm_op,pcm_off_op,noise_note,clock_change,psg_update_op
+        DW pitch_op,level_op,decode_invalid,lfo_op,prefetch_queue_op,patch_short_op
+decode_high_other:
+        CP $CD
         JR Z,next_order
-        CP $FF
+        CP $CF
         JR Z,end_song
+decode_invalid:
         LD A,3
         LD (FAULT),A
         JP stop
@@ -674,7 +670,7 @@ patch_flags_ready:
         LD (HL),B
         LD A,(PREMODE)
         CP 3
-        JP Z,patch_short_ready
+        JR Z,patch_short_ready
         LD A,B
         CALL cache_one_patch
         LD HL,FMKEYS

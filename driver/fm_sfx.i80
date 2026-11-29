@@ -51,6 +51,8 @@ fetch_music_slot:
         RET Z
         CALL fetch
         LD C,A
+        BIT 7,C
+        JP NZ,sfx_release_slot
         LD HL,(CURSFX)
         LD A,L
         ADD A,10
@@ -61,6 +63,15 @@ fetch_music_slot:
         LD HL,(CURSFX)
         INC HL
         LD C,(HL)
+        RET
+ ; High-bit OFF operand retires one fixed resource; music waits for a new note.
+sfx_release_slot:
+        RES 7,C
+        LD A,C
+        OR $20
+        LD L,A
+        LD H,$1F
+        LD (HL),0
         RET
 ; A=one-based instance -> IX. Preserves BC/DE.
 fm_instance:

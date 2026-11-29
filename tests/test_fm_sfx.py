@@ -157,6 +157,26 @@ class MultiFm(unittest.TestCase):
             self.assertEqual(data[desc+7] | (data[desc+11]<<8),385)
             self.assertEqual(report['effects'][0]['kind'],'mixed')
 
+    def test_mixed_partial_release_timing(self):
+        module,manifest,item=self.fixture((0,1))
+        module.channels[1]=(99,'noise',3)
+        module.instruments.append({'kind':0,'features':{}})
+        module.subsongs[0].rows=3;module.subsongs[0].speeds=[3]
+        module.patterns={(0,0,0):{0:Cell(note=108,instrument=0,volume=100),1:Cell(note=180)},
+                         (0,1,0):{0:Cell(note=120,instrument=1,volume=10,effects=[(0,0x20,0x11)]),2:Cell(note=180)}}
+        for region in ('ntsc','pal'):
+            with patch('calliope.compiler.parse',return_value=copy.deepcopy(module)):
+                data,report,_=compile_bank(manifest,region)
+            stream=data[report['effects'][0]['offset']:];p=0;tick=0;released=[]
+            while stream[p]!=255:
+                op=stream[p];p+=1
+                if op==0:tick+=stream[p];p+=1;continue
+                if op==0x13 and stream[p]&128:released.append((tick,stream[p]&127))
+                if op==0x30:p+=1+stream[p]
+                else:p+={0x10:2,0x11:3,0x13:1,0x16:2,0x36:3,0x37:6}[op]
+            self.assertEqual(released,[(3,0),(6,8),(6,7)])
+            self.assertEqual(tick,6)
+
     def test_single_channel_keeps_eligible_mask(self):
         _,manifest,item=self.fixture((4,));item['resource_mask']=5
         manifest.write_text(json.dumps({'version':1,'sfx':[item]}))

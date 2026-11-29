@@ -882,6 +882,30 @@ def _compile_bank(
                 else 0
             )
             terminals = []
+            channel_ends = {}
+            finished_channels = set()
+            explicit_ends = item.get("channel_ends", {})
+            if explicit_ends and (category != "sfx" or sfx_kind != "mixed" or item.get("loop") or flow.loop is not None):
+                raise FormatError("channel_ends requires a one-shot mixed effect")
+            if not isinstance(explicit_ends, dict):
+                raise FormatError("channel_ends must be an object")
+            for key, coordinate in explicit_ends.items():
+                if not isinstance(key, str) or not key.isdecimal():
+                    raise FormatError("channel_ends keys must be Furnace channel indices")
+                ch = int(key)
+                if ch not in mapping or not isinstance(coordinate, list) or len(coordinate) != 2 or any(type(v) is not int for v in coordinate) or tuple(coordinate) not in {p for b in flow.bundles for p in b}:
+                    raise FormatError("channel_ends must identify a mapped channel and played row")
+                channel_ends[ch] = tuple(coordinate)
+            if category == "sfx" and sfx_kind == "mixed" and not item.get("loop") and flow.loop is None:
+                for ch in mapping:
+                    if ch in channel_ends:
+                        continue
+                    notes = [(o, r) for bundle in flow.bundles for o, r in bundle
+                             if module.cell(sub, o, r, ch).note is not None]
+                    if notes and module.cell(sub, *notes[-1], ch).note == 180:
+                        end = module.cell(sub, *notes[-1], ch)
+                        if all(e in (0xFF, 0x20) for _, e, v in end.effects):
+                            channel_ends[ch] = notes[-1]
             loop_coordinate = None if flow.loop is None else flow.bundles[flow.loop][0]
             for bundle_index, bundle in enumerate(flow.bundles):
                 stream = CommandStream(
@@ -964,6 +988,17 @@ def _compile_bank(
                         row_automation = automation
                         automation = {}
                         channel_at = len(payload)
+                        if ch in finished_channels or channel_ends.get(ch) == (order, row):
+                            terminal_cell = module.cell(sub, order, row, ch)
+                            if any(e == 0xFF for _, e, v in terminal_cell.effects):
+                                stop = True
+                            if ch not in finished_channels:
+                                payload.extend((OP_OFF, slot | 128))
+                                if slot == 8 and paired_noise:
+                                    payload.extend((OP_OFF, 7 | 128))
+                                finished_channels.add(ch)
+                            automation = row_automation
+                            continue
                         cell = module.cell(sub, order, row, ch)
                         context = (
                             f'{item["name"]}: order {order}, row {row}, channel {ch}'
@@ -1633,6 +1668,9 @@ def _compile_bank(
                     if len(payload) > 192:
                         raise FormatError("row exceeds 192 bytes")
                     payload.extend(automation.pop(0, b""))
+                    if finished_channels and len(finished_channels) == len(mapping):
+                        payload.append(OP_END)
+                        stop = True
                     if category == "songs" and 9 in mapping.values():
                         payload = bytearray(align_tick(payload))
                     debug.append(

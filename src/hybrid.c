@@ -894,6 +894,19 @@ void decodeStream(u8 context, u32 *stream, u16 *musicWait, ClhVoice *musicVoice,
         }
         default: break;
         }
+        if (context && e->type == 9 && op == 0x13 && (a[0] & 128))
+        {
+            u8 slot = a[0] & 127;
+            if (slot >= 9 || owners[slot] != (u8)(e - effects + 1))
+            {
+                localFault = 12;
+                goto done;
+            }
+            keyoff(slot);
+            owners[slot] = 0;
+            e->mask &= (u16)~(1 << slot);
+            continue;
+        }
         if (context && (e->type == 8 || (e->type == 9 && (op == 0x10 || op == 0x11 || op == 0x13 || op == 0x36 || op == 0x37 || op == 0x16))))
         {
             if ((op != 0x10 && op != 0x11 && op != 0x13 && op != 0x36 && op != 0x37 && op != 0x16) || a[0] >= 5 || !(e->mask & (1 << a[0])))

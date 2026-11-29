@@ -8,7 +8,7 @@ patch_commit:
         LD H,$1F
         LD A,(HL)
         OR A
-        JP NZ,music_sync_written
+        JR NZ,music_sync_written
         LD A,1
         LD (PREMODE),A
         JR patch_commit_transfer
@@ -19,4 +19,4 @@ patch_commit_normal:
         LD (PREMODE),A
 patch_commit_transfer:
         CALL patch_transfer
-        JP music_sync_written
+        JR music_sync_written
