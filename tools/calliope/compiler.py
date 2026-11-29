@@ -282,7 +282,14 @@ def infer_sfx(module, sub=0):
             kind == "fm" and 0 <= slot < 5 for _, kind, slot in hardware
         ):
             return "multi_fm", notes
-    raise FormatError("SFX must use channels from one FM or one PSG instance")
+    hardware = [module.channels[ch] for ch in notes]
+    if (any(k == "fm" for _, k, _ in hardware)
+            and any(k in ("psg", "noise") for _, k, _ in hardware)
+            and all(k in ("fm", "psg", "noise") for _, k, _ in hardware)
+            and len({i for i, k, _ in hardware if k == "fm"}) == 1
+            and len({i for i, k, _ in hardware if k != "fm"}) == 1):
+        return "mixed", notes
+    raise FormatError("SFX must use one FM and/or one PSG instance")
 
 
 def validate_music_psg(ins, context, noise=False):
@@ -509,7 +516,8 @@ def compile_bank(
             s = module.subsongs[sub]
             if category == "sfx":
                 kind, channels = infer_sfx(module, sub)
-                if "fm_attenuation" in item and kind not in ("fm", "multi_fm"):
+                sfx_kind = kind
+                if "fm_attenuation" in item and kind not in ("fm", "multi_fm", "mixed"):
                     raise FormatError("fm_attenuation requires a Furnace FM SFX")
                 relocatable = item.get("relocatable_tones", False)
                 if type(relocatable) != bool:
@@ -662,7 +670,8 @@ def compile_bank(
                             "channel": ch,
                             "slot": (
                                 f"fm{module.channels[ch][2]}"
-                                if kind == "multi_fm"
+                                if kind in ("multi_fm", "mixed") and module.channels[ch][1] == "fm"
+                                else ("noise" if module.channels[ch][1] == "noise" else f"tone{module.channels[ch][2]}") if kind == "mixed"
                                 else "fm0"
                             ),
                         }
@@ -813,6 +822,7 @@ def compile_bank(
             loop_noise = {}
             fm_effects = {ch: set() for ch in pitches}
             noise_modes = {ch: 0x11 for ch, slot in mapping.items() if slot == 8}
+            sfx_noise_control = None
             paired_noise = False
             instruments = {}
             lastpatch = {}
@@ -1191,13 +1201,19 @@ def compile_bank(
                                         | ((mode & 1) << 2)
                                         | (3 if derived else 2 - cell.note % 12)
                                     )
-                                    payload.extend(
-                                        (
-                                            0x33,
-                                            control | (8 if force else 0),
-                                            0xF0 | (15 - volumes[ch]),
+                                    if category == "sfx":
+                                        if force or control != sfx_noise_control:
+                                            payload.extend((0x30, 1, control))
+                                        payload.extend((0x30, 1, 0xF0 | (15 - volumes[ch])))
+                                        sfx_noise_control = control
+                                    else:
+                                        payload.extend(
+                                            (
+                                                0x33,
+                                                control | (8 if force else 0),
+                                                0xF0 | (15 - volumes[ch]),
+                                            )
                                         )
-                                    )
                                     if derived:
                                         clock = (
                                             53693175 if region == "ntsc" else 53203424
@@ -1406,14 +1422,14 @@ def compile_bank(
                                                 raise FormatError(context + ": tone-derived music noise reserves tone2 for the entire song")
                                             paired_noise = True
                                             if changed:
-                                                operation.extend((0x33, 0xE3 | ((mode & 1) << 2), 0xF0 | envelope.last))
+                                                operation.extend((0x30, 2, 0xE3 | ((mode & 1) << 2), 0xF0 | envelope.last) if category == "sfx" else (0x33, 0xE3 | ((mode & 1) << 2), 0xF0 | envelope.last))
                                             if envelope.pitch_changed:
                                                 period = tone_period(envelope.pitch_note, module, region, noise=True)
                                                 operation.extend((0x30, 3, 0xC0 | (period & 15), period >> 4, 0xDF))
                                         else:
                                             note_class = int(envelope.pitch_note) % 12
                                             if note_class < 3:
-                                                operation.extend((0x33, 0xE0 | ((mode & 1) << 2) | (2-note_class), 0xF0 | envelope.last))
+                                                operation.extend((0x30, 2, 0xE0 | ((mode & 1) << 2) | (2-note_class), 0xF0 | envelope.last) if category == "sfx" else (0x33, 0xE0 | ((mode & 1) << 2) | (2-note_class), 0xF0 | envelope.last))
                                         if operation:
                                             prefix = bytes((0x14, part_ids[ch])) if logical else b""
                                             automation.setdefault(tick, bytearray()).extend(prefix + operation)
@@ -1656,21 +1672,25 @@ def compile_bank(
                     addresses = [pack.add(pattern, alignment=16) for pattern in group]
                     orders.append(pack.add(b"".join(ptr(address) for address in addresses)))
             if category == "sfx":
-                effect_kind = "multi_fm" if len(channels) > 1 else "fm"
+                effect_kind = "mixed" if sfx_kind == "mixed" else "multi_fm" if len(channels) > 1 else "fm"
                 mask = (
                     sum(1 << slot for slot in mapping.values())
-                    if effect_kind == "multi_fm"
+                    if effect_kind in ("multi_fm", "mixed")
                     else integer(
                         item.get("resource_mask", 31), 1, 31, "FM resource mask"
                     )
                 )
+                if effect_kind == "mixed" and paired_noise:
+                    mask |= 1 << 7
                 if (
-                    effect_kind == "multi_fm"
+                    effect_kind in ("multi_fm", "mixed")
                     and item.get("resource_mask", mask) != mask
                 ):
                     raise FormatError(
                         "multi-channel FM resource mask must match its fixed hardware resources"
                     )
+                if effect_kind == "mixed" and paired_noise:
+                    mask |= 1 << 7
                 effects.append(
                     {
                         "id": item["id"],
@@ -1912,6 +1932,7 @@ def compile_bank(
                 "multi_psg": 6,
                 "tone_group": 7,
                 "multi_fm": 8,
+                "mixed": 9,
             }[e["kind"]],
             e["priority"],
         ) + ptr(e["offset"])
@@ -1920,7 +1941,7 @@ def compile_bank(
             descriptors.append(head + ptr(e["length"]) + ptr(loop[0]) + ptr(loop[1]))
         else:
             descriptors.append(
-                head + bytes((e["mask"],)) + ptr(e.get("loop", 0)) + bytes(5)
+                head + bytes((e["mask"] & 255,)) + ptr(e.get("loop", 0)) + bytes((e["mask"] >> 8,)) + bytes(4)
             )
     effectaddr = pack.add(b"".join(descriptors))
     # Descriptor ordinals fit in a byte (at most 255 effects); zero is absent.

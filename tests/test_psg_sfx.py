@@ -99,7 +99,7 @@ class MultiPsg(unittest.TestCase):
         module.channels[1]=(99,'psg',1)
         with self.assertRaisesRegex(FormatError,'one PSG'):infer_sfx(module)
         module.channels[1]=(module.channels[0][0],'fm',1)
-        with self.assertRaisesRegex(FormatError,'one PSG'):infer_sfx(module)
+        self.assertEqual(infer_sfx(module),('mixed',[0,1]))
         module,_,_=self.fixture((0,1))
         for cell in module.patterns[(0,1,0)].values():cell.note=None
         with self.assertRaisesRegex(FormatError,'without notes'):infer_sfx(module)

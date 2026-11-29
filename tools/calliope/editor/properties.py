@@ -191,6 +191,7 @@ class Properties(QWidget):
                 "pcm": "PCM sample",
                 "fm": "FM sequence",
                 "multi_fm": "Multi-channel FM sequence",
+                "mixed": "Mixed FM/PSG sequence",
                 "psg": "PSG tone sequence",
                 "noise": "PSG noise sequence",
                 "coupled": "Coupled PSG tone / noise",
@@ -211,7 +212,7 @@ class Properties(QWidget):
                 1,
                 tip="Higher-priority effects can replace lower-priority effects. Equal-priority effects do not preempt each other.",
             )
-            if wav or self.effect_kind in (None, "fm", "multi_fm"):
+            if wav or self.effect_kind in (None, "fm", "multi_fm", "mixed"):
                 self.numeric(
                     form,
                     "gain" if wav else "fm_attenuation",

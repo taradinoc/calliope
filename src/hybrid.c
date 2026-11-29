@@ -561,7 +561,7 @@ static void startEffect(u32 descriptor, u8 priority, u16 token)
 {
     const u8 *d = bankData + descriptor;
     u8 type = d[2], i, j, chosen = 255, victim = 255, freeIndex = 255;
-    u16 eligible = type == 8 ? (d[7] & 31) : type == 6 ? ((u16)(d[7] & 15) << 5)
+    u16 eligible = type == 9 ? (d[7] | ((u16)d[11] << 8)) : type == 8 ? (d[7] & 31) : type == 6 ? ((u16)(d[7] & 15) << 5)
                                          : type == 5   ? ((1 << 7) | (1 << 8))
                                          : type == 4   ? (1 << 8)
                                                        : d[7];
@@ -606,7 +606,7 @@ static void startEffect(u32 descriptor, u8 priority, u16 token)
         if (valid && eligible)
         {
             mask = eligible;
-            chosen = type == 8 ? 0 : 5;
+            chosen = type >= 8 ? 0 : 5;
         }
     }
     else
@@ -679,7 +679,7 @@ static void startEffect(u32 descriptor, u8 priority, u16 token)
                 keyoff(i);
                 owners[i] = freeIndex + 1;
                 dirty[i] = 1;
-                if (type == 8 && i < 5)
+                if (type >= 8 && i < 5)
                 {
                     ClhVoice *v = &sfxFm[i];
                     clear(v, sizeof(*v));
@@ -894,7 +894,7 @@ void decodeStream(u8 context, u32 *stream, u16 *musicWait, ClhVoice *musicVoice,
         }
         default: break;
         }
-        if (context && e->type == 8)
+        if (context && (e->type == 8 || (e->type == 9 && (op == 0x10 || op == 0x11 || op == 0x13 || op == 0x36 || op == 0x37 || op == 0x16))))
         {
             if ((op != 0x10 && op != 0x11 && op != 0x13 && op != 0x36 && op != 0x37 && op != 0x16) || a[0] >= 5 || !(e->mask & (1 << a[0])))
             {
@@ -1752,7 +1752,7 @@ bool clp_playSfx(u16 effect, u8 priority, u16 token)
     if (!offset)
         return FALSE;
     type = bankData[offset + 2];
-    if (type < 1 || type > 8)
+    if (type < 1 || type > 9)
         return FALSE;
     return send(type == 1 ? 4 : 9, token, offset | ((u32)priority << 24));
 }

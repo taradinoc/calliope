@@ -53,7 +53,7 @@ the driver and bank together. Both driver modes implement the operation.
 
 ## SFX sources and resources
 
-Use integer PCM WAV for PCM effects. Existing gain, downmixing, regional resampling and forward-loop rules are unchanged. A Furnace effect may contain any combination of FM1..FM5 from one FM instance, or the three tone channels and noise from one PSG instance. FM6 is reserved for PCM. Mixed FM/PSG effects and effects spanning multiple chip instances are rejected. Each participating track must contain notes. The converter infers the type; no type field is needed.
+Use integer PCM WAV for PCM effects. Existing gain, downmixing, regional resampling and forward-loop rules are unchanged. A Furnace effect may contain any combination of FM1..FM5 from one FM instance, or the three tone channels and noise from one PSG instance. FM6 is reserved for PCM. Mixed FM/PSG effects may combine one FM instance and one PSG instance. Effects spanning multiple instances of either chip are rejected. A mixed effect uses one shared instance and acquires every required resource atomically. Tone-derived noise reserves PSG tone3; an independent tone3 track is rejected. Each participating track must contain notes. The converter infers the type; no type field is needed.
 
 FM and PSG effects share four instances. Each multi-channel effect consumes one instance and owns all participating resources until it ends. Allocation validates all victims and instance capacity before releasing any. Equal-priority effects cannot preempt. Stealing any participating channel terminates the whole effect and releases every channel it owns. Stop-by-token, stop-all and natural completion likewise release the whole set, including persistent loops.
 
@@ -361,3 +361,12 @@ and hybrid/timer1020 banks remain revision12. Use a matching current pure driver
 and adapter; older editor player templates intentionally reject revision13.
 See [the clock, queue and preservation contract](z80-scheduling.md) for opcode,
 capacity, control-change and evidence limits. No authoring changes are required.
+
+
+## Mixed FM/PSG effects
+
+Descriptor kind9 uses byte7 for physical resource bits0..7 and byte11 for bit8 (noise). Bytes8..10 retain the loop pointer. Rebuild the compiler, driver and adapter together; older drivers do not support kind9. Mixed streams use physical FM operands and physical PSG latches. Cancellation, completion and stealing release the entire instance across both chips.
+
+### Reproduction and evidence limits
+
+`test_fm_sfx.py` checks mixed descriptors and coupled-noise reservations for NTSC and PAL. Bonk2Gen `tools/test_mixed_sfx.py` checks assembled pure-Z80 acquisition, equal-priority refusal, preemption, cancellation and natural completion in Genesis Plus GX. These checks do not establish stock-hardware timing or audible fidelity. The hybrid adapter check currently cannot compile the example bank because a music row exceeds192 bytes; hybrid playback remains unverified.

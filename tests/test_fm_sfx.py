@@ -136,11 +136,27 @@ class MultiFm(unittest.TestCase):
             with self.assertRaisesRegex(FormatError,'reserved for PCM'):compile_bank(manifest)
         module,_,_=self.fixture((0,1));module.channels[1]=(99,'fm',1)
         with self.assertRaisesRegex(FormatError,'one FM'):infer_sfx(module)
-        module.channels[1]=(module.channels[0][0],'psg',1)
-        with self.assertRaisesRegex(FormatError,'one FM'):infer_sfx(module)
+        module.channels[1]=(99,'psg',1)
+        self.assertEqual(infer_sfx(module),("mixed",[0,1]))
         module,_,_=self.fixture((0,1))
         for cell in module.patterns[(0,1,0)].values():cell.note=None
         with self.assertRaisesRegex(FormatError,'without notes'):infer_sfx(module)
+    def test_mixed_noise_descriptor_and_reserved_tone(self):
+        module,manifest,item=self.fixture((0,1))
+        module.channels[1]=(99,'noise',3)
+        module.instruments.append({'kind':0,'features':{}})
+        for cell in module.patterns[(0,1,0)].values():
+            cell.instrument=1
+            cell.volume=10
+            cell.effects=[(0,0x20,0x11)]
+        for region in ('ntsc','pal'):
+            with patch('calliope.compiler.parse',return_value=copy.deepcopy(module)):
+                data,report,_=compile_bank(manifest,region)
+            desc=int.from_bytes(data[13:16],'little')
+            self.assertEqual(data[desc+2],9)
+            self.assertEqual(data[desc+7] | (data[desc+11]<<8),385)
+            self.assertEqual(report['effects'][0]['kind'],'mixed')
+
     def test_single_channel_keeps_eligible_mask(self):
         _,manifest,item=self.fixture((4,));item['resource_mask']=5
         manifest.write_text(json.dumps({'version':1,'sfx':[item]}))

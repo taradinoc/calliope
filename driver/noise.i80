@@ -4,7 +4,7 @@ noise_allocate:
         LD A,(PCMDESC+2)
         LD C,5
         CP 8
-        JR NZ,fixed_base_ready
+        JR C,fixed_base_ready
         LD C,0
 fixed_base_ready:
         LD A,C
@@ -21,9 +21,16 @@ fixed_base_ready:
         RLCA
         OR 8
 noise_mask_ready:
-        AND 31
+        LD E,A
+        LD A,(PCMDESC+11)
+        LD D,A
+noise_mask_low:
+        LD A,E
+        OR D
         RET Z
+        LD A,E
         LD (PCMDESC+7),A
+        LD (PCMDESC+11),DE
         LD HL,0
         LD (FREEINST),HL
         LD IX,$1800
@@ -37,12 +44,12 @@ noise_instance_next:
         LD DE,16
         ADD IX,DE
         DJNZ noise_free_instance
-        LD A,(PCMDESC+7)
-        LD E,A
+        LD DE,(PCMDESC+11)
         LD A,(TARGET)
         LD C,A
 noise_validate:
-        SRL E
+        SRL D
+        RR E
         JR NC,noise_valid_next
         LD HL,OWNERS
         LD B,0
@@ -63,19 +70,19 @@ noise_validate:
 noise_valid_next:
         INC C
         LD A,E
-        OR A
+        OR D
         JR NZ,noise_validate
 noise_validated:
         LD HL,(FREEINST)
         LD A,H
         OR L
         RET Z
-        LD A,(PCMDESC+7)
-        LD E,A
+        LD DE,(PCMDESC+11)
         LD A,(TARGET)
         LD C,A
 noise_preempt:
-        SRL E
+        SRL D
+        RR E
         JR NC,noise_preempt_next
         LD HL,OWNERS
         LD B,0
@@ -92,7 +99,7 @@ noise_preempt:
 noise_preempt_next:
         INC C
         LD A,E
-        OR A
+        OR D
         JR NZ,noise_preempt
 noise_take:
         LD IX,(FREEINST)
@@ -109,11 +116,12 @@ noise_first_channel:
 noise_first_found:
         CALL fm_acquire
         CALL fm_owner_number
-        LD E,(IX+14)
+        LD DE,(PCMDESC+11)
         LD A,(TARGET)
         LD C,A
 noise_claim:
-        SRL E
+        SRL D
+        RR E
         JR NC,noise_claim_next
         LD H,$1F
         LD A,C
@@ -130,6 +138,6 @@ noise_claim:
 noise_claim_next:
         INC C
         LD A,E
-        OR A
+        OR D
         JR NZ,noise_claim
         RET

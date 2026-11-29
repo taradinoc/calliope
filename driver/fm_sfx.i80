@@ -57,22 +57,12 @@ fetch_music_slot:
         LD L,A
         LD A,(HL)
         CP 8
-        RET Z
+        RET NC
         LD HL,(CURSFX)
         INC HL
         LD C,(HL)
         RET
 ; A=one-based instance -> IX. Preserves BC/DE.
-fm_owner_number:
-        LD A,IXL
-        RRCA
-        RRCA
-        RRCA
-        RRCA
-        AND 3
-        INC A
-        LD B,A
-        RET
 fm_instance:
         DEC A
         ADD A,A
@@ -89,7 +79,7 @@ fm_sfx_start:
         LD HL,TEMP+4
         CALL relative
         LD HL,PCMDESC
-        LD B,11
+        LD B,12
 fm_desc_read:
         CALL read
         LD (HL),A

@@ -1280,6 +1280,17 @@ note_dispatch:
         OR $80
         JP music_sync_enqueue
 
+fm_owner_number:
+        LD A,IXL
+        RRCA
+        RRCA
+        RRCA
+        RRCA
+        AND 3
+        INC A
+        LD B,A
+        RET
+
 ; Keep the bounded operand helper in unused code space, not voice state.
         IF $ > $1780
         ERROR "Output helpers exceed former refill stack"
