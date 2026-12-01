@@ -86,5 +86,17 @@ one.txt two.txt: | step.stamp
         (self.root/'source/a.txt').write_text('recovered')
         self.make();self.assertEqual((self.root/'one.txt').read_text(), 'recovered')
 
+    def test_ignored_cache_is_not_a_shared_product_or_input(self):
+        producer=self.root/'produce.py'
+        producer.write_text(producer.read_text()+"\ncache=Path('cache/data.txt');cache.parent.mkdir(exist_ok=True)\nif cache.exists():cache.read_text()\ncache.write_text('reusable')\n")
+        self.make();self.assertIn('cache/data.txt',(self.root/'step.d').read_text())
+        makefile=self.root/'Makefile'
+        makefile.write_text(makefile.read_text().replace('--root .','--root . --ignore cache'))
+        producer.touch();self.make()
+        self.assertNotIn('cache/data.txt',(self.root/'step.d').read_text())
+        self.assertNotIn('cache',(self.root/'step.d.json').read_text())
+        count=self.count();(self.root/'cache/data.txt').unlink()
+        self.make();self.assertEqual(self.count(),count)
+
 
 if __name__ == '__main__':unittest.main()

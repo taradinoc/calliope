@@ -28,18 +28,19 @@ def publish(path, data):
         Path(temporary).unlink(missing_ok=True)
 
 
-def execute(script, arguments, stamp, depfile, roots, inputs=(), outputs=()):
+def execute(script, arguments, stamp, depfile, roots, inputs=(), outputs=(), ignored=()):
     stamp, depfile = Path(stamp), Path(depfile)
     stamp.parent.mkdir(parents=True, exist_ok=True)
     stamp.unlink(missing_ok=True)
     inventory_path = Path(str(depfile) + '.json')
     previous = json.loads(inventory_path.read_text()) if inventory_path.exists() else []
     roots = [Path(p).resolve() for p in roots]
+    ignored = [Path(p).resolve() for p in ignored]
     reads, writes, directories, originals = set(), set(), set(), {}
     active = [True]
 
     def owned(path):
-        return any(path.is_relative_to(root) for root in roots)
+        return any(path.is_relative_to(root) for root in roots) and not any(path.is_relative_to(root) for root in ignored)
 
     def remember(path):
         if path not in originals:
@@ -99,7 +100,7 @@ def execute(script, arguments, stamp, depfile, roots, inputs=(), outputs=()):
             path = Path(name).resolve()
             third_party = any(part.lower() in ('site-packages', 'dist-packages') for part in path.parts)
             if (owned(path) or third_party) and path.suffix in ('.py', '.pyd', '.so'):reads.add(path)
-    writes.update(Path(p).resolve() for p in previous if Path(p).is_file())
+    writes.update(Path(p).resolve() for p in previous if Path(p).is_file() and not any(Path(p).resolve().is_relative_to(root) for root in ignored))
     writes.update(Path(p).resolve() for p in outputs)
     missing = [p for p in writes if p in {Path(v).resolve() for v in outputs} and not p.is_file()]
     if missing:raise FileNotFoundError('Recipe did not produce: ' + str(missing))
@@ -133,12 +134,13 @@ def main():
     parser.add_argument('--stamp', required=True)
     parser.add_argument('--depfile', required=True)
     parser.add_argument('--root', action='append', default=[])
+    parser.add_argument('--ignore', action='append', default=[])
     parser.add_argument('--input', action='append', default=[])
     parser.add_argument('--output', action='append', default=[])
     parser.add_argument('script')
     parser.add_argument('arguments', nargs=argparse.REMAINDER)
     args = parser.parse_args()
-    execute(args.script, args.arguments, args.stamp, args.depfile, args.root or [Path.cwd()], args.input, args.output)
+    execute(args.script, args.arguments, args.stamp, args.depfile, args.root or [Path.cwd()], args.input, args.output, args.ignore)
 
 
 if __name__ == '__main__':main()

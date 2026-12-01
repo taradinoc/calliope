@@ -81,6 +81,13 @@ must call `sys.audit('build.output', path)` before checking whether bytes change
 Additional `--input` and `--output` arguments declare subprocess dependencies
 and expected products that cannot be observed directly.
 
+Use repeatable `--ignore <directory>` arguments for disposable caches shared
+by several producers. Reads and writes beneath those directories are excluded
+from the dependency graph and output inventory, including retained entries
+from an earlier run. This prevents a shared cache from becoming a product of
+multiple recipes. Authored inputs and required generated products remain
+tracked under the supplied source roots.
+
 Use separate build directories for independent concurrent builds. Make targets
 within one invocation can share a producer safely. GNU Make 3.81 has
 whole-second timestamp resolution; edits must advance timestamps, and files
