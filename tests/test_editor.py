@@ -188,6 +188,16 @@ class EditorServices(unittest.TestCase):
         self.assertEqual(int.from_bytes(raw[0x1a4:0x1a8],'big'),len(raw)-1)
         with self.assertRaises(ValueError):make_rom(data,assets,'pal','z80')
 
+    def test_bundled_players_accept_scheduled_banks(self):
+        for region in ('ntsc', 'pal'):
+            with self.subTest(region=region):
+                data, _, _ = compile_document(
+                    {'version': 1, 'z80_schedule': True}, ROOT, region, 'z80'
+                )
+                self.assertEqual(data[4], 13)
+                raw, meta = make_rom(data, ROOT/'editor/assets', region, 'z80')
+                self.assertEqual(raw[meta['bank_address']:meta['bank_address'] + len(data)], data)
+
 class EditorDocument(unittest.TestCase):
     def test_existing_empty_optional_sections_are_repaired_without_dropping_memberships(self):
         value={'version':1,'songs':[{'id':1,'name':'song','source':'song.fur','arrangements':{},
