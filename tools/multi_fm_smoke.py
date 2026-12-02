@@ -38,7 +38,7 @@ def main():
         raw[base:base+len(data)]=data
     table=base+int.from_bytes(raw[base+13:base+16],'little')
     desc={int.from_bytes(raw[p:p+2],'little'):p for p in range(table,table+raw[base+7]*16,16)}
-    assert raw[desc[10]+2]==8 and raw[desc[10]+7]==31
+    assert raw[desc[10]+2]==10 and raw[desc[10]+7]==5
     # Independent FM1/FM5 victims and a persistent five-channel loop.
     raw[desc[2]+2:desc[2]+16]=raw[desc[3]+2:desc[3]+16]
     raw[desc[2]+7]=16;raw[desc[3]+7]=1

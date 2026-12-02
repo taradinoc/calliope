@@ -52,12 +52,14 @@ fetch_music_slot:
         CALL fetch
         LD C,A
         BIT 7,C
-        JP NZ,sfx_release_slot
+        JR NZ,sfx_release_slot
         LD HL,(CURSFX)
         LD A,L
         ADD A,10
         LD L,A
         LD A,(HL)
+        CP 10
+        JP Z,fm_group_slot
         CP 8
         RET NC
         LD HL,(CURSFX)
@@ -97,21 +99,48 @@ fm_desc_read:
         INC HL
         CALL music_yield
         DJNZ fm_desc_read
+        CALL fm_find_instance
         LD A,(PCMDESC+2)
         CP 4
         JP NC,noise_allocate
+        LD A,IXH
+        OR IXL
+        JR Z,fm_single_victim
+        CALL fm_choose_channel
+        RET Z
+        JR C,fm_single_preempt
+        LD IX,(FREEINST)
+        JP fm_acquire
+fm_single_victim:
+        CALL fm_choose_victim
+        RET Z
+fm_single_preempt:
+        LD HL,OWNERS
+        LD B,0
+        ADD HL,BC
+        LD A,(HL)
+        CALL fm_instance
+        CALL fm_release
+        LD A,(TARGET)
+        LD C,A
+        JP fm_acquire
+; Locate a free context without touching any active owner.
+fm_find_instance:
         LD IX,$1800
         LD B,4
-fm_find_instance:
+fm_find_instance_loop:
         LD A,(IX+0)
         OR A
-        JR Z,fm_free_instance
+        JR Z,fm_instance_found
         LD DE,16
         ADD IX,DE
-        DJNZ fm_find_instance
-        JR fm_find_victim
-fm_free_instance:
+        DJNZ fm_find_instance_loop
+        LD IX,0
+fm_instance_found:
         LD (FREEINST),IX
+        RET
+; Return C=candidate, NZ=success, carry=an SFX victim. No ownership changes.
+fm_choose_channel:
         LD A,255
         LD (TARGET),A
         LD B,A
@@ -119,25 +148,23 @@ fm_free_instance:
         LD D,A
         LD A,(PCMDESC+7)
         LD E,A
-        LD HL,OWNERS
-        LD C,0
+        ; Free resources follow the default high-to-low steal direction too.
+        LD HL,OWNERS+7
+        LD C,7
 fm_free_channel:
-        SRL E
+        SLA E
         JR NC,fm_free_next
         LD A,(HL)
         OR A
         JR NZ,fm_free_next
-        BIT 0,D
-        JR Z,fm_take_free
+        BIT 7,D
+        JR Z,fm_channel_ready
         ; Compare this song's per-type physical-channel steal ranks.
         PUSH HL
-        PUSH DE
-        LD HL,STEALORDER
-        LD E,C
-        LD D,0
-        ADD HL,DE
+        LD A,C
+        ADD A,STEALORDER & 255
+        LD L,A
         LD A,(HL)
-        POP DE
         POP HL
         CP B
         JR NC,fm_free_next
@@ -145,20 +172,19 @@ fm_free_channel:
         LD A,C
         LD (TARGET),A
 fm_free_next:
-        SRL D
-        INC HL
-        INC C
-        LD A,C
-        CP 8
-        JR C,fm_free_channel
+        SLA D
+        DEC HL
+        DEC C
+        JP P,fm_free_channel
         LD A,(TARGET)
         CP 255
-        JR Z,fm_find_victim
+        JR Z,fm_choose_victim
         LD C,A
-fm_take_free:
-        LD IX,(FREEINST)
-        JR fm_acquire
-fm_find_victim:
+fm_channel_ready:
+        LD A,1
+        OR A
+        RET
+fm_choose_victim:
         LD A,255
         LD (TARGET),A
         LD A,(TEMP+7)
@@ -205,14 +231,8 @@ fm_victim_next:
         CP 255
         RET Z
         LD C,A
-        LD HL,OWNERS
-        LD B,0
-        ADD HL,BC
-        LD A,(HL)
-        CALL fm_instance
-        CALL fm_release
-        LD A,(TARGET)
-        LD C,A
+        SCF
+        RET
 fm_acquire:
         LD A,(PCMDESC+2)
         LD (IX+10),A
@@ -250,13 +270,11 @@ fm_age_next:
         LD A,(RPTR+2)
         LD (IX+8),A
         CALL fm_owner_number
-        LD HL,OWNERS
-        LD E,(IX+1)
-        LD D,0
-        ADD HL,DE
+        LD L,C
+        SET 5,L
+        LD H,$1F
         LD (HL),B
-        LD HL,DIRTY
-        ADD HL,DE
+        SET 4,L
         LD (HL),1
         JP sfx_loop_init
 fm_sfx_tick:
@@ -345,10 +363,7 @@ fm_release_next:
         LD IX,$1800
         LD B,4
 fm_compact_age:
-        LD E,A
-        LD A,(IX+0)
-        OR A
-        LD A,E
+        BIT 0,(IX+0)
         JR Z,fm_compact_next
         CP (IX+3)
         JR NC,fm_compact_next
@@ -359,20 +374,28 @@ fm_compact_next:
         DJNZ fm_compact_age
         POP IX
         RET
+fm_sfx_stop_all:
+        LD C,1
+        JR fm_stop_begin
 stop_token:
         CALL pcm_stop_token
+        LD C,0
+fm_stop_begin:
         LD IX,$1800
         LD B,4
 fm_stop_loop:
         LD A,(IX+0)
         OR A
         JR Z,fm_stop_next
+        BIT 0,C
+        JR NZ,fm_stop_release
         LD A,(TEMP+4)
         CP (IX+4)
         JR NZ,fm_stop_next
         LD A,(TEMP+5)
         CP (IX+5)
         JR NZ,fm_stop_next
+fm_stop_release:
         PUSH BC
         CALL fm_release
         POP BC
@@ -380,21 +403,6 @@ fm_stop_next:
         LD DE,16
         ADD IX,DE
         DJNZ fm_stop_loop
-        RET
-fm_sfx_stop_all:
-        LD IX,$1800
-        LD B,4
-fm_stop_all_loop:
-        LD A,(IX+0)
-        OR A
-        JR Z,fm_stop_all_next
-        PUSH BC
-        CALL fm_release
-        POP BC
-fm_stop_all_next:
-        LD DE,16
-        ADD IX,DE
-        DJNZ fm_stop_all_loop
         RET
 
 MUTEMASK EQU $1F16

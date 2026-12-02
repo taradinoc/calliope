@@ -1,45 +1,64 @@
-; Relocatable tone-only groups: choose all resources before ownership changes.
+; Relocatable FM/tone groups: choose all resources before ownership changes.
+; Both FM and tone groups use physical masks while selecting, then commit once.
 tone_group_choose:
+        LD A,C
+        PUSH AF
+        OR A
+        LD A,31
+        JR Z,group_eligible
+        LD A,224
+group_eligible:
+        LD E,A
         LD A,(PCMDESC+7)
         LD B,A
         LD D,0
-        LD C,2
-tone_group_pass:
-        LD E,1
-        LD HL,OWNERS+5
-tone_group_scan:
-        LD A,D
-        AND E
-        JR NZ,tone_group_next
-        LD A,(HL)
-        OR A
-        JR Z,tone_group_take
-        BIT 0,C
-        JR Z,tone_group_next
-        PUSH HL
-        CALL fm_instance
-        POP HL
-        LD A,(TEMP+7)
-        CP (IX+2)
-        JR C,tone_group_next
-        JR Z,tone_group_next
-tone_group_take:
-        LD A,D
-        OR E
-        LD D,A
-        DEC B
-        JR Z,tone_group_ready
-tone_group_next:
-        SLA E
-        INC HL
-        BIT 3,E
-        JR Z,tone_group_scan
+        LD A,E
+        LD (PCMDESC+7),A
+        LD A,IXH
+        OR IXL
+        PUSH BC
+        PUSH DE
+        JR NZ,group_first_channel
+        ; With all contexts full, the first resource must retire a victim.
+        CALL fm_choose_victim
+        JR group_chosen
+group_choose_next:
+        PUSH BC
+        PUSH DE
+group_first_channel:
+        CALL fm_choose_channel
+group_chosen:
+        LD A,C
+        POP DE
+        POP BC
+        JR Z,group_failed
+        LD C,A
+        INC C
+        LD A,128
+group_bit:
+        RLCA
         DEC C
-        JR NZ,tone_group_pass
-        RET
-tone_group_ready:
+        JR NZ,group_bit
+        OR D
+        LD D,A
+        CPL
+        AND E
+        LD (PCMDESC+7),A
+        DJNZ group_choose_next
+        POP AF
+        LD (TARGET),A
+        OR A
         LD A,D
+        JP Z,noise_mask_ready
+        RRCA
+        RRCA
+        RRCA
+        RRCA
+        RRCA
         JP noise_mask_ready
+group_failed:
+        POP AF
+        RET
 ; Each stream uses logical tone latches 0..count-1 in ascending voice order.
 psg_group_write:
         LD A,E
@@ -56,9 +75,7 @@ psg_group_write:
         INC B
         LD C,0
 psg_group_channel:
-        SRL D
-        JR NC,psg_group_next
-        DJNZ psg_group_next
+        CALL group_channel
         LD A,C
         RRCA
         RRCA
@@ -68,9 +85,6 @@ psg_group_channel:
         AND $9F
         OR D
         JP psg_output
-psg_group_next:
-        INC C
-        JR psg_group_channel
 lfo_op:
         CALL fetch
         LD E,A
@@ -78,8 +92,3 @@ lfo_op:
         LD C,0
         CALL ym
         JP decode
-pcm_off_op:
-        CALL part_blocked
-        JP NZ,decode
-        CALL pcm_cancel_music
-        JP music_sync_begin

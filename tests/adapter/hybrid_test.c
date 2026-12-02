@@ -32,7 +32,7 @@ static void reset(void)
     clear(fmFrequencyValid,sizeof(fmFrequencyValid));clear(psgFrequencyValid,sizeof(psgFrequencyValid));clear((void *)zram,sizeof(zram));
     for(i=0;i<9;i++) dirty[i]=1;
     for(i=0;i<5;i++) physicalPatch[i]=255;
-    for(i=0;i<8;i++) ranks[i]=i;
+    for(i=0;i<8;i++) ranks[i]=(u8)(i<5?4-i:7-i);
     commandW=commandR=transportW=0;fragment=recordCount=publishRecord=0;
     channelDecode=switchFlags=0;clear(channelWait,sizeof(channelWait));
     eventW=eventR=0;scheduledW=scheduledR=eventLoss=0;clear(&cachedStatus,sizeof(cachedStatus));
@@ -212,6 +212,63 @@ static void multi_fm(void)
     reset();data[102]=8;data[107]=17;put24(data+108,0);data[256]=0x11;data[257]=5;data[258]=0;data[259]=0;
     startEffect(100,2,50);decode(1);assert(localFault==12 && !sfxFm[0].gate && !sfxFm[4].gate);
     reset();data[257]=1;startEffect(100,2,51);decode(1);assert(localFault==12);
+}
+static void fm_groups(void)
+{
+    static const u8 stream[]={0x10,0,0,0x11,0,0x34,0x22,0,1,255};
+    u8 blocked,count,i,available,expected,need;
+    for(blocked=0;blocked<32;blocked++) for(count=2;count<=5;count++) {
+        reset();playing=0;
+        data[8]=1;put24(data+16,64);data[94]=15;
+        data[102]=8;data[107]=blocked;put24(data+104,256);put24(data+108,0);
+        if(blocked) startEffect(100,8,1);
+        available=0;expected=0;need=count;
+        for(i=0;i<5;i++) if(!(blocked&(1<<i))) available++;
+        for(i=5;i>0;i--) if(!(blocked&(1<<(i-1))) && need) { expected|=(u8)(1<<(i-1));need--; }
+        data[202]=10;data[207]=count;put24(data+204,512);put24(data+208,0);memcpy(data+512,stream,sizeof(stream));
+        startEffect(200,8,2);
+        for(i=0;i<5;i++) if(blocked&(1<<i)) assert(owners[i] && effects[owners[i]-1].token==1);
+        if(count>available) {
+            for(i=0;i<5;i++) if(!(blocked&(1<<i))) assert(!owners[i]);
+        } else {
+            u8 index=blocked?1:0;
+            assert(effects[index].token==2 && effects[index].mask==expected);
+            recordCount=0;decode((u8)(index+1));assert(!localFault);
+            for(i=0;i<5;i++) if(expected&(1<<i)) break;
+            assert(sfxFm[i].frequency==0x2234 && sfxFm[i].gate);
+            releaseEffect(index);
+            for(i=0;i<5;i++) if(!(blocked&(1<<i))) assert(!owners[i]);
+        }
+    }
+    /* An impossible final channel must not retire an earlier lower-priority victim. */
+    reset();data[102]=8;data[107]=3;startEffect(100,1,10);
+    data[107]=16;startEffect(100,8,11);data[202]=10;data[207]=5;put24(data+204,512);
+    startEffect(200,2,12);assert(effects[0].active && effects[0].token==10 && effects[1].active && effects[1].token==11 && !owners[2] && !owners[3]);
+    /* A full context pool must select a lower-priority FM owner before free FM5. */
+    reset();data[102]=2;
+    for(i=0;i<4;i++) { data[107]=(u8)(1<<i);startEffect(100,1,(u16)(20+i)); }
+    data[202]=10;data[207]=2;startEffect(200,2,30);
+    assert(effects[owners[0]-1].token==30 && owners[0]==owners[4]);
+    for(i=1;i<4;i++) assert(effects[owners[i]-1].token==20+i);
+    reset();data[8]=1;put24(data+16,64);data[94]=15;
+    data[202]=10;data[207]=3;put24(data+204,512);put24(data+208,512);memcpy(data+512,stream,sizeof(stream));
+    startEffect(200,2,40);decode(1);decode(1);assert(effects[0].active && effects[0].mask==28 && !localFault);
+    stopMusic();assert(effects[0].active);assert(clp_stopSfx(40));controls();
+    for(i=0;i<5;i++) assert(!owners[i]);
+}
+static void default_fm_order(void)
+{
+    u8 music,i;
+    for(music=0;music<2;music++) {
+        reset();playing=music;voiceCount=5;
+        for(i=0;i<5;i++) { voices[i].slot=i;voices[i].enabled=1; }
+        data[102]=2;data[107]=31;put24(data+104,256);put24(data+108,0);
+        for(i=0;i<4;i++) {
+            startEffect(100,2,(u16)(100+i));
+            assert(owners[4-i]==i+1 && effects[i].tone.slot==4-i);
+        }
+        startEffect(100,2,200);assert(!owners[0]);
+    }
 }
 static void ownership(void)
 {
@@ -484,7 +541,7 @@ static void sfx_active_query(void)
 }
 int main(int argc,char **argv)
 {
-    resident_patch_limits();
+    resident_patch_limits();default_fm_order();fm_groups();
     assert(argc==2);elapsed_position();tempo_controls();operator_masks();ownership();immediate_parts();multi_psg();multi_fm();tone_groups();lfo();panning();pcm();pcmPriorities();packets();events_and_limits();music_silence();authored_bank(argv[1]);
     tempo_api_tests();
     start_generation_tests();

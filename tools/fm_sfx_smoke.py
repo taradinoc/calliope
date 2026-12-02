@@ -53,7 +53,7 @@ def main():
             assert sorted(x[0] for x in a)==[1,2,3,4],a
             commands([(9,99,(desc-base)|(2<<24))]);assert all(x[3]!=99 for x in active())
             commands([(9,99,(desc-base)|(3<<24))]);a=active()
-            assert any(x[3]==99 and x[0]==1 for x in a),a
+            assert any(x[3]==99 and x[0]==4 for x in a),a
             assert all(x[3]!=10 for x in a),a
             commands([(2,0,0)]);assert len(active())==4,'music stop must preserve SFX'
             commands([(6,0,99)]);assert all(x[3]!=99 for x in active())

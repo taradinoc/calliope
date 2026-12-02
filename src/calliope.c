@@ -195,7 +195,7 @@ bool clp_playSfx(u16 effect, u8 priority, u16 token)
     if (!offset)
         return FALSE;
     type = bankData[offset + 2];
-    if (type < 1 || type > 9)
+    if (type < 1 || type > 10)
         return FALSE;
     return send(type == 1 ? 4 : 9, token, offset | ((u32)priority << 24));
 }

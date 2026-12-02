@@ -50,23 +50,25 @@ class MultiFm(unittest.TestCase):
                         for region in ('ntsc','pal'):
                             data,report,_=compile_bank(manifest,region)
                             effect=report['effects'][0];desc=int.from_bytes(data[13:16],'little')
-                            self.assertEqual(data[desc+2],8);self.assertEqual(data[desc+7],sum(1<<ch for ch in channels))
+                            self.assertEqual(data[desc+2],10);self.assertEqual(data[desc+7],count)
                             end,ops=timeline(data[effect['offset']:]);self.assertEqual(end,64)
-                            self.assertEqual({slot for _,_,slot,_ in ops},set(channels))
+                            self.assertEqual({slot for _,_,slot,_ in ops},set(range(count)))
                             for ch in channels:
                                 expected=[]
                                 for row,cell in module.patterns[(0,ch,0)].items():
                                     if cell.note is not None and cell.note<180:
                                         tick=sum(module.subsongs[0].speeds[r%2] for r in range(row))
                                         expected.append((tick,frequency(cell.note,region,module.tuning)))
-                                actual=[(tick,int.from_bytes(values,'little')) for tick,op,slot,values in ops if op==0x11 and slot==ch]
+                                actual=[(tick,int.from_bytes(values,'little')) for tick,op,slot,values in ops if op==0x11 and slot==count-1-channels.index(ch)]
                                 self.assertEqual(actual,expected)
-                            self.assertEqual([slot for tick,op,slot,_ in ops if tick==0 and op==0x11],list(channels))
+                            self.assertEqual([slot for tick,op,slot,_ in ops if tick==0 and op==0x11],list(range(count-1,-1,-1)))
     def test_fixed_mask_and_loop_entry(self):
         module,manifest,item=self.fixture((0,2,4))
         item.update(resource_mask=21,loop={'start':[0,0],'end':[0,3]})
         manifest.write_text(json.dumps({'version':1,'sfx':[item]}))
         data,report,_=compile_bank(manifest);effect=report['effects'][0]
+        self.assertEqual(effect['mask'],21)
+        self.assertEqual({slot for _,_,slot,_ in timeline(data[effect['offset']:])[1]},{0,2,4})
         self.assertEqual(effect['offset'],effect['loop']);self.assertEqual(timeline(data[effect['offset']:])[0],11)
         item['resource_mask']=31;manifest.write_text(json.dumps({'version':1,'sfx':[item]}))
         with self.assertRaisesRegex(FormatError,'fixed hardware'):compile_bank(manifest)
@@ -88,19 +90,19 @@ class MultiFm(unittest.TestCase):
         _,ops=timeline(data[report['effects'][0]['offset']:])
         modern,ceil=volume_options(module)
         expected=lambda ins,volume:fm_patch(ins,volume,modern,ceil)[4:8]+fm_patch(ins,volume,modern,ceil)[31:32]
-        self.assertIn((0,0x37,0,expected(module.instruments[0],100)),ops)
-        self.assertIn((0,0x37,4,expected(second,64)),ops)
-        self.assertIn((3,0x37,4,expected(second,32)),ops)
-        self.assertIn((2,0x13,0,b''),ops);self.assertIn((6,0x13,4,b''),ops)
-        self.assertTrue(any(op==0x36 and slot==0 for _,op,slot,_ in ops))
-        self.assertFalse(any(op==0x36 and slot==4 for _,op,slot,_ in ops))
+        self.assertIn((0,0x37,1,expected(module.instruments[0],100)),ops)
+        self.assertIn((0,0x37,0,expected(second,64)),ops)
+        self.assertIn((3,0x37,0,expected(second,32)),ops)
+        self.assertIn((2,0x13,1,b''),ops);self.assertIn((6,0x13,0,b''),ops)
+        self.assertTrue(any(op==0x36 and slot==1 for _,op,slot,_ in ops))
+        self.assertFalse(any(op==0x36 and slot==0 for _,op,slot,_ in ops))
     def test_global_arpeggio_speed_and_whole_effect_terminal(self):
         module,manifest,_=self.fixture((0,4))
         module.patterns[(0,0,0)][0].effects=[(0,0,0x37)]
         module.patterns[(0,4,0)][0].effects=[(0,0xe0,1),(1,255,0)]
         data,report,_=self.compile_module(module,manifest)
         end,ops=timeline(data[report['effects'][0]['offset']:]);self.assertEqual(end,3)
-        pitch=[(tick,int.from_bytes(values,'little')) for tick,op,slot,values in ops if op in (0x11,0x36) and slot==0]
+        pitch=[(tick,int.from_bytes(values,'little')) for tick,op,slot,values in ops if op in (0x11,0x36) and slot==1]
         self.assertEqual(pitch,[(i,frequency(note)) for i,note in enumerate((108,111,115))])
     def test_mix_attenuation_covers_patches_and_held_levels(self):
         for channels in ((0,), (0,4)):

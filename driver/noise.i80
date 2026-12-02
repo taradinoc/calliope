@@ -2,14 +2,14 @@
 ; Validate every victim before changing ownership, so acquisition is atomic.
 noise_allocate:
         LD A,(PCMDESC+2)
-        LD C,5
         CP 8
-        JR C,fixed_base_ready
-        LD C,0
-fixed_base_ready:
-        LD A,C
+        SBC A,A
+        AND 5
         LD (TARGET),A
+        LD C,A
         LD A,(PCMDESC+2)
+        CP 10
+        JP Z,tone_group_choose
         CP 7
         JP Z,tone_group_choose
         CP 6
@@ -31,20 +31,6 @@ noise_mask_low:
         LD A,E
         LD (PCMDESC+7),A
         LD (PCMDESC+11),DE
-        LD HL,0
-        LD (FREEINST),HL
-        LD IX,$1800
-        LD B,4
-noise_free_instance:
-        LD A,(IX+0)
-        OR A
-        JR NZ,noise_instance_next
-        LD (FREEINST),IX
-noise_instance_next:
-        LD DE,16
-        ADD IX,DE
-        DJNZ noise_free_instance
-        LD DE,(PCMDESC+11)
         LD A,(TARGET)
         LD C,A
 noise_validate:

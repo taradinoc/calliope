@@ -87,7 +87,7 @@ music_sync_due:
         LD HL,(PATCHBUSY) ; high byte is CONTEXT
         LD A,H
         OR L
-        JP NZ,music_sync_low_pcm
+        JR NZ,music_sync_low_pcm
         ; Do not monopolize a refill that has only published a few bytes.
         ; Recheck between writes so the producer always retains headroom.
         DI
@@ -97,7 +97,7 @@ music_sync_due:
         EXX
         EI
         CP 32
-        JP C,music_sync_low_pcm
+        JR C,music_sync_low_pcm
         EX DE,HL
         ; With a synchronous refill and saved caller registers, RAM-only delivery
         ; may run on the producer stack. ROM reads retain their own DMA guard.
@@ -138,9 +138,9 @@ music_sync_owner_cached:
         OR A
         JR NZ,music_sync_written
         BIT 7,B
-        JP NZ,patch_commit
+        JR NZ,patch_commit
         INC D
-        JP Z,patch_commit
+        JR Z,patch_commit
         DEC D
         DI
         LD A,C

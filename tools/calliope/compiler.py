@@ -681,13 +681,17 @@ def _compile_bank(
                     )
                     continue
 
+                # Unpinned FM groups use logical slots; runtime ownership maps
+                # those slots onto a complete available set before playback.
                 item = dict(
                     item,
                     voices=[
                         {
                             "channel": ch,
                             "slot": (
-                                f"fm{module.channels[ch][2]}"
+                                f"fm{len(channels) - 1 - channels.index(ch)}"
+                                if kind == "multi_fm" and "resource_mask" not in item
+                                else f"fm{module.channels[ch][2]}"
                                 if kind in ("multi_fm", "mixed") and module.channels[ch][1] == "fm"
                                 else ("noise" if module.channels[ch][1] == "noise" else f"tone{module.channels[ch][2]}") if kind == "mixed"
                                 else "fm0"
@@ -1728,8 +1732,9 @@ def _compile_bank(
                     addresses = [pack.add(pattern, alignment=16) for pattern in group]
                     orders.append(pack.add(b"".join(ptr(address) for address in addresses)))
             if category == "sfx":
-                effect_kind = "mixed" if sfx_kind == "mixed" else "multi_fm" if len(channels) > 1 else "fm"
+                effect_kind = "mixed" if sfx_kind == "mixed" else ("multi_fm" if "resource_mask" in item else "fm_group") if len(channels) > 1 else "fm"
                 mask = (
+                    len(channels) if effect_kind == "fm_group" else
                     sum(1 << slot for slot in mapping.values())
                     if effect_kind in ("multi_fm", "mixed")
                     else integer(
@@ -1989,6 +1994,7 @@ def _compile_bank(
                 "multi_psg": 6,
                 "tone_group": 7,
                 "multi_fm": 8,
+                "fm_group": 10,
                 "mixed": 9,
             }[e["kind"]],
             e["priority"],

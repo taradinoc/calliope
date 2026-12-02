@@ -112,7 +112,8 @@ int main(void) {
         assert(clp_playSfx(9,8,13));assert(mailbox[64]==9 && mailbox[66]==13 && mailbox[71]==8);
         multi[34]=8;multi[39]=31;assert(clp_playSfx(9,8,13));
         multi[34]=9;assert(clp_playSfx(9,8,13));
-        multi[34]=10;assert(!clp_playSfx(9,8,13));
+        multi[34]=10;multi[39]=2;assert(clp_playSfx(9,8,13));
+        multi[34]=11;assert(!clp_playSfx(9,8,13));
     }
     {
         static u8 invalid[64];invalid[6]=1;invalid[10]=32;invalid[32]=1;

@@ -10,11 +10,12 @@ ROOT=Path(__file__).resolve().parents[1]
 def main():
     ap=argparse.ArgumentParser();ap.add_argument('--rom',type=Path,default=ROOT/'audition/out/rom.bin')
     ap.add_argument('--driver',type=Path,default=ROOT/'out/driver.bin');ap.add_argument('--pal',action='store_true')
+    ap.add_argument('--editor-player',action='store_true')
     ap.add_argument('--consumer-title',action='store_true',help='hold C through the Bonk consumer logo and open its sound-test menu')
     a=ap.parse_args();out=ROOT/'out'/('tone-group-'+('pal' if a.pal else 'ntsc'));out.mkdir(exist_ok=True)
     raw=bytearray(a.rom.read_bytes());base=raw.index(b'BGM1');table=base+int.from_bytes(raw[base+13:base+16],'little')
     entries=list(range(table,table+raw[base+7]*16,16));single,pair,triple,loop=entries[:4]
-    pcm=next(p for p in entries if raw[p+2]==1)
+    pcm=next(p for p in entries if p not in entries[:4] and raw[p+2]==1 and int.from_bytes(raw[p+7:p+10],'little')>=1024)
     storage=base+int.from_bytes(raw[pcm+4:pcm+7],'little');assert int.from_bytes(raw[pcm+7:pcm+10],'little')>=1024
     streams=[bytes((0x30,3,0x80,0x12,0x90,0,255,255)),
              bytes((0x30,6,0x81,0x12,0x90,0xa2,0x23,0xb3,0,4,255)),
@@ -30,6 +31,10 @@ def main():
     raw[pcm+7:pcm+10]=(256).to_bytes(3,'little')
     raw[pcm+10:pcm+13]=bytes(3);raw[pcm+13:pcm+16]=(256).to_bytes(3,'little')
     raw[storage+768:storage+1024]=bytes([160])*256
+    song=base+int.from_bytes(raw[base+10:base+13],'little')
+    if a.editor_player:
+        from calliope.editor.preview import make_rom
+        bank=raw[base:];bank[21]=int(a.pal);raw,_=make_rom(bank,ROOT/'editor/assets','pal' if a.pal else 'ntsc','z80')
     rom=out/'test.bin';rom.write_bytes(raw)
     h=Host(ROOT/'out/trace-core/build/calliope_trace.dll',rom,out,{b'genesis_plus_gx_region_detect':b'pal' if a.pal else b'ntsc'})
     needle=a.driver.read_bytes()[0x38:0x50];writes=[]
@@ -48,7 +53,7 @@ def main():
     def play(descriptor,priority,token):
         command(9,(descriptor-base)|(priority<<24),token)
     def effects():
-        r=ram();return {int.from_bytes(r[p+4:p+6],'little'):(r[p+1],r[p+14]) for p in range(0x1800,0x1840,16) if r[p]}
+        r=ram();return {int.from_bytes(r[p+4:p+6],'little'):(r[p+1],r[p+14] if r[p+10]>=4 else 0) for p in range(0x1800,0x1840,16) if r[p]}
     def owners():return bytes(ram()[0x1f25:0x1f29])
     try:
         if a.consumer_title:
@@ -61,12 +66,12 @@ def main():
         results=[]
         for occupied in range(3):
             command(3)
-            for i in range(occupied+1):play(single,8,100+i)
-            for i in range(occupied):command(6,100+i)
-            before=effects();assert before=={100+occupied:(5+occupied,0)},before
+            for i in range(3-occupied):play(single,8,100+i)
+            for i in range(2-occupied):command(6,100+i)
+            before=effects();assert before=={102-occupied:(5+occupied,0)},before
             writes.clear();play(pair,8,200)
             acquired=effects();mask=7^(1<<occupied)
-            assert acquired[200][1]==mask and acquired[100+occupied]==before[100+occupied],acquired
+            assert acquired[200][1]==mask and acquired[102-occupied]==before[102-occupied],acquired
             channels=[i for i in range(3) if mask&(1<<i)]
             expected=[0x81|(channels[0]<<5),0x12,0x90|(channels[0]<<5),0x82|(channels[1]<<5),0x23,0x93|(channels[1]<<5)]
             assert expected[0] in writes,(occupied,writes,acquired);start=writes.index(expected[0]);assert writes[start:start+6]==expected,(writes,expected)
@@ -81,7 +86,7 @@ def main():
         writes.clear();play(triple,8,402);h.run(10);assert not effects() and not any(owners())
         expected=[0x81,0x12,0x90,0xa2,0x23,0xb3,0xc3,0x34,0xd6];start=writes.index(0x81)
         assert writes[start:start+9]==expected,writes
-        play(loop,8,403);h.run(40);assert effects()[403][1]==3
+        play(loop,8,403);h.run(40);assert effects()[403][1]==6
         generation=int.from_bytes(ram()[0x1d08:0x1d0a],'little');command(2,token=generation);assert 403 in effects()
         command(6,403);assert not effects() and not any(owners())
         play(triple,8,404);play(single,9,405);assert len(effects())==1 and 405 in effects()
@@ -89,15 +94,18 @@ def main():
         # Queue independent PSG voices and PCM in one command batch. A cache
         # refill must preserve IX rather than writing PSG state into PCM0.
         command(3)
-        song=base+int.from_bytes(raw[base+10:base+13],'little')
         command(1,song-base,token=1)
         command(9,(single-base)|(8<<24),501,frames=0)
-        command(9,(pair-base)|(8<<24),502,frames=0)
+        command(9,(loop-base)|(8<<24),502,frames=0)
         command(4,(pcm-base)|(8<<24),503,frames=0)
         # Allow the queued song start and three SFX commands to finish.
-        h.run(4);r=ram()
+        h.run(4)
+        for _ in range(32):
+            if ram()[0x1d01]==ram()[0x1d02]:break
+            h.run(1)
+        r=ram();assert r[0x1d01]==r[0x1d02],r[0x1d00:0x1d20].hex()
         assert r[0x1ec0] and int.from_bytes(r[0x1eae:0x1eb0],'little')==503, ('PCM owner corrupted by PSG refill',r[0x1ea0:0x1eb0].hex())
-        assert effects()=={501:(5,0),502:(6,6)},effects()
+        assert effects()=={501:(7,0),502:(5,3)},effects()
         command(6,503);assert not ram()[0x1ec0]
         command(3)
         r=ram();assert not r[0x1d05] and r[0x1738:0x1740]==bytes([165]*8) and r[0x1f78:0x1f80]==bytes([165]*8)

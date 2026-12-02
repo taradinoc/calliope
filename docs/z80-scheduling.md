@@ -124,3 +124,29 @@ at18 cold and19 warm (below the unchanged32-tick fault limit). All24 existing
 startup-mode cases pass. Two separate18000-display captures of stages0:1 and3:2
 have no driver fault/underrun and peak at4/5 pending ticks. These are software
 emulator observations, not stock-hardware or arbitrary-overload guarantees.
+
+
+## Dynamic FM groups (2026-12-01)
+
+Kind10 selects2..5 FM resources through the same candidate selector as single
+FM/tone effects. Kind7 uses that selector for PSG groups. Selection is a RAM-only
+bounded scan (at most five passes across eight slots); ownership is committed
+only after the complete mask and a shared context are available. A full context
+pool forces a lower-priority/oldest eligible SFX victim first. Both singles and
+groups now take the first inactive context. The instance's existing byte14
+stores the physical FM mask or compact PSG mask; no resident state is added.
+
+Shared candidate selection and common token/all-stop loops avoid duplicating
+arbitration code. Bounded nearby branches use relative jumps; the owner/dirty
+addresses use their existing1Fxx page. The low context nibble is a16-byte stride
+within the four-slot1800h..183Fh table. The core ends at16FEh; group helpers end
+at1A00h, below the unchanged48-record synchronization queue. Sixteen logical
+parts, the256-byte PCM FIFO and both stack guards are retained.
+
+Reproduction uses `tools/fm_group_smoke.py` against the rebuilt Bonk bank and
+editor player in NTSC/PAL:128 occupancy cases per region plus exact FM
+notes/levels/pan/pitch, atomic refusal, full-context and whole-group preemption,
+loops, stop and guards. `tools/tone_group_smoke.py --editor-player` checks exact
+PSG remapping and PCM overlap in both regions. These do not establish worst-case
+PCM service deadlines or physical-hardware behavior. See `docs/authoring.md`
+for the complete commands and remaining example-bank validation limitation.

@@ -557,17 +557,55 @@ static void startPcm(u32 descriptor, u8 source, u8 priority, u16 token)
     renderLoopLength = loopEnd ? loopEnd - loopStart : 0;
 #endif
 }
+/* Same victim classes as the Z80 selector; leave all ownership intact. */
+static u8 chooseEffectChannel(u16 eligible, u8 priority, u8 victimsOnly)
+{
+    u8 i, j, chosen = 255;
+    u8 bestClass = 255, bestPriority = 255, bestRank = 255;
+    u32 oldest = 0;
+    for (i = 0; i < 9; i++)
+        if (eligible & (1 << i))
+        {
+            u8 owner = owners[i], cls, prio = 0, rank = i < 8 ? ranks[i] : 0;
+            u32 age = 0;
+            if (!owner && victimsOnly) continue;
+            if (owner)
+            {
+                ClhSfx *e = &effects[owner - 1];
+                if (e->priority >= priority)
+                    continue;
+                cls = 2;
+                prio = e->priority;
+                age = e->age;
+            }
+            else
+            {
+                cls = 0;
+                for (j = 0; j < voiceCount; j++)
+                    if (playing && !paused && voices[j].slot == i && voices[j].enabled && !(physicalMute & (1 << i)))
+                        cls = 1;
+            }
+            if (!cls) rank = (u8)(i < 5 ? 4 - i : 7 - i);
+            if (cls < bestClass || (cls == bestClass && (prio < bestPriority || (prio == bestPriority && (cls == 2 ? age < oldest : rank < bestRank)))))
+            {
+                chosen = i;
+                bestClass = cls;
+                bestPriority = prio;
+                oldest = age;
+                bestRank = rank;
+            }
+        }
+    return chosen;
+}
 static void startEffect(u32 descriptor, u8 priority, u16 token)
 {
     const u8 *d = bankData + descriptor;
-    u8 type = d[2], i, j, chosen = 255, victim = 255, freeIndex = 255;
+    u8 type = d[2], i, chosen = 255, victim = 255, freeIndex = 255;
     u16 eligible = type == 9 ? (d[7] | ((u16)d[11] << 8)) : type == 8 ? (d[7] & 31) : type == 6 ? ((u16)(d[7] & 15) << 5)
                                          : type == 5   ? ((1 << 7) | (1 << 8))
                                          : type == 4   ? (1 << 8)
                                                        : d[7];
     u16 mask = 0;
-    u8 bestClass = 255, bestPriority = 255, bestRank = 255;
-    u32 oldest = 0;
     if (type == 1)
     {
         startPcm(descriptor, 1, priority, token);
@@ -579,23 +617,18 @@ static void startEffect(u32 descriptor, u8 priority, u16 token)
             freeIndex = i;
             break;
         }
-    if (type == 7)
+    if (type == 7 || type == 10)
     {
-        u8 needed = d[7], pass;
-        if (needed < 2 || needed > 3)
-            return;
-        for (pass = 0; pass < 2 && needed; pass++)
-            for (i = 5; i < 8 && needed; i++)
-            {
-                u8 owner = owners[i];
-                if ((!pass && owner) || (pass && (!owner || effects[owner - 1].priority >= priority)))
-                    continue;
-                mask |= 1 << i;
-                needed--;
-            }
-        if (needed)
-            return;
-        chosen = 5;
+        u8 needed = d[7];
+        if (needed < 2 || needed > (type == 10 ? 5 : 3)) return;
+        eligible = type == 10 ? 31 : 224;
+        while (needed--)
+        {
+            chosen = chooseEffectChannel((u16)(eligible & ~mask), priority, freeIndex == 255 && !mask);
+            if (chosen == 255) return;
+            mask |= 1 << chosen;
+        }
+        chosen = type == 10 ? 0 : 5;
     }
     else if (type >= 5)
     {
@@ -610,36 +643,7 @@ static void startEffect(u32 descriptor, u8 priority, u16 token)
         }
     }
     else
-        for (i = 0; i < 9; i++)
-            if (eligible & (1 << i))
-            {
-                u8 owner = owners[i], cls, prio = 0, rank = i < 8 ? ranks[i] : 0;
-                u32 age = 0;
-                if (owner)
-                {
-                    ClhSfx *e = &effects[owner - 1];
-                    if (e->priority >= priority)
-                        continue;
-                    cls = 2;
-                    prio = e->priority;
-                    age = e->age;
-                }
-                else
-                {
-                    cls = 0;
-                    for (j = 0; j < voiceCount; j++)
-                        if (playing && !paused && voices[j].slot == i && voices[j].enabled && !(physicalMute & (1 << i)))
-                            cls = 1;
-                }
-                if (cls < bestClass || (cls == bestClass && (prio < bestPriority || (prio == bestPriority && (cls == 2 ? age < oldest : rank < bestRank)))))
-                {
-                    chosen = i;
-                    bestClass = cls;
-                    bestPriority = prio;
-                    oldest = age;
-                    bestRank = rank;
-                }
-            }
+        chosen = chooseEffectChannel(eligible, priority, freeIndex == 255);
     if (chosen == 255)
         return;
     if (!mask)
@@ -907,14 +911,21 @@ void decodeStream(u8 context, u32 *stream, u16 *musicWait, ClhVoice *musicVoice,
             e->mask &= (u16)~(1 << slot);
             continue;
         }
-        if (context && (e->type == 8 || (e->type == 9 && (op == 0x10 || op == 0x11 || op == 0x13 || op == 0x36 || op == 0x37 || op == 0x16))))
+        if (context && ((e->type == 8 || e->type == 10) || (e->type == 9 && (op == 0x10 || op == 0x11 || op == 0x13 || op == 0x36 || op == 0x37 || op == 0x16))))
         {
-            if ((op != 0x10 && op != 0x11 && op != 0x13 && op != 0x36 && op != 0x37 && op != 0x16) || a[0] >= 5 || !(e->mask & (1 << a[0])))
+            u8 slot = a[0];
+            if (e->type == 10)
+            {
+                u8 ordinal = slot;
+                for (slot = 0; slot < 5; slot++)
+                    if ((e->mask & (1 << slot)) && !ordinal--) break;
+            }
+            if ((op != 0x10 && op != 0x11 && op != 0x13 && op != 0x36 && op != 0x37 && op != 0x16) || slot >= 5 || !(e->mask & (1 << slot)))
             {
                 localFault = 12;
                 goto done;
             }
-            v = &sfxFm[a[0]];
+            v = &sfxFm[slot];
         }
         if (op >= 0x40 && op < 0x50)
         {
@@ -1603,6 +1614,8 @@ bool clp_init(const u8 *bank, u32 length)
     clear(voices, sizeof(voices));
     clear(effects, sizeof(effects));
     clear(owners, sizeof(owners));
+    for (i = 0; i < 8; i++)
+        ranks[i] = (u8)(i < 5 ? 4 - i : 7 - i);
     clear(ymValid, sizeof(ymValid));
     clear(psgValid, sizeof(psgValid));
     clear(fmFrequencyValid, sizeof(fmFrequencyValid));
@@ -1765,7 +1778,7 @@ bool clp_playSfx(u16 effect, u8 priority, u16 token)
     if (!offset)
         return FALSE;
     type = bankData[offset + 2];
-    if (type < 1 || type > 9)
+    if (type < 1 || type > 10)
         return FALSE;
     return send(type == 1 ? 4 : 9, token, offset | ((u32)priority << 24));
 }

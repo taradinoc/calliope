@@ -1248,6 +1248,28 @@ patch_commit_done:
         POP HL
         LD (ym+1),HL
         RET
+fm_group_slot:
+        LD B,C
+        INC B
+        INC L
+        INC L
+        INC L
+        INC L
+        LD D,(HL)
+        LD C,0
+; B=one-based logical ordinal, D=acquired mask; return physical C.
+group_channel:
+        SRL D
+        JR NC,group_channel_next
+        DJNZ group_channel_next
+        RET
+group_channel_next:
+        INC C
+        JR group_channel
+pcm_off_op:
+        CALL part_blocked
+        CALL Z,pcm_cancel_music
+        JP music_sync_begin
 code_end:
         IF $ > $1700
         ERROR "Code overlaps patch cache at 0x1700"
@@ -1282,7 +1304,6 @@ fm_owner_number:
         RRCA
         RRCA
         RRCA
-        AND 3
         INC A
         LD B,A
         RET

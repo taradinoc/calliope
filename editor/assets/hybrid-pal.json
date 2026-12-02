@@ -5,8 +5,8 @@
   "pcm_timer": 1020,
   "bank_address": 1048576,
   "mailbox_address": 16711788,
-  "bank_length_address": 70342,
-  "sha256": "2f3c13d615d4dce9adb59a882919bd9479ceb77d3a696cb1e30fa5e3b54e49d0",
+  "bank_length_address": 71366,
+  "sha256": "fc05466d5d76940bd7ed3446a6d0b8d8dc17a86e03117a81ea69f04119cb3a90",
   "bank_revision": 12,
   "initialization_status_offset": 26,
   "cpu_load": {
