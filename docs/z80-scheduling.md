@@ -150,3 +150,30 @@ loops, stop and guards. `tools/tone_group_smoke.py --editor-player` checks exact
 PSG remapping and PCM overlap in both regions. These do not establish worst-case
 PCM service deadlines or physical-hardware behavior. See `docs/authoring.md`
 for the complete commands and remaining example-bank validation limitation.
+
+## Silent FIFO publication (2026-12-02)
+
+Bonk2Gen's blue startup tune can stall on a fresh C boot in standalone BlastEm,
+while a later soft reset works. A first-input-read fixture reproduces tick65,
+fault1, PCM underrun1 and six unconsumed commands. Forcing the debug argument
+after neutral startup misses the failing clock phase.
+
+`pcm_zeros` now mirrors `pcm_copy`: publish each byte through IYH, then commit
+OUTW at the end of the bounded span. The old per-byte call to `pcm_publish`
+cost52 clocks; `LD IYH,E` costs8. Removing that overhead lets low-headroom
+refills regain the lead needed for synchronized register delivery. Every DAC
+poll, zero byte, buffer size and source-owner rule is retained. The final
+publication uses the existing helper. Code size and the8192-byte image stay
+unchanged; seven executable bytes change.
+
+### Reproduction and evidence limits
+
+Run Bonk2Gen's `python -X utf8 tools/test_debug_boot_audio.py`. The standalone
+fixture supplies C at the initial SGDK read, then inspects a post-path Z80
+snapshot. The tune completes at181 ticks with fault/underrun0 and an empty
+command ring; the actual debug music menu starts generation2 and advances118
+ticks with no fault/underrun. Both cases pass twice. Existing logo, BlastEm
+raster-margin, skip/warm-reset, startup-audio and host audio-bridge checks pass.
+Two6000-display Genesis Plus GX scenes have zero faults/underruns and maximum
+pending6/5. These are selected software-emulator paths, not arbitrary overload
+or physical-hardware guarantees. No authored audio or note timing was edited.

@@ -339,10 +339,13 @@ pcm_zero_byte:
         LD A,$80
         LD (DE),A
         INC E
-        CALL pcm_publish
+        ; Like pcm_copy, expose bytes through IYH and commit OUTW at the end.
+        ; A call/store/return per zero can lose the race to the consumer at
+        ; low headroom, repeatedly deferring synchronized music delivery.
+        LD IYH,E
         RST $08
         DJNZ pcm_zero_byte
-        RET
+        JR pcm_publish
 pcm_publish:
         LD A,E
         LD (OUTW),A
