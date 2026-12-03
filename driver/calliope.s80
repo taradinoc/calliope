@@ -1073,7 +1073,7 @@ music_yield_fill:
         PUSH HL
         LD A,(RPTR+2)
         PUSH AF
-        CALL pcm_service
+        CALL pcm_work
         POP AF
         LD (RPTR+2),A
         POP HL

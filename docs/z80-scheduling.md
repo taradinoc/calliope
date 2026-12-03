@@ -177,3 +177,34 @@ raster-margin, skip/warm-reset, startup-audio and host audio-bridge checks pass.
 Two6000-display Genesis Plus GX scenes have zero faults/underruns and maximum
 pending6/5. These are selected software-emulator paths, not arbitrary overload
 or physical-hardware guarantees. No authored audio or note timing was edited.
+
+## Bounded refill turns during gameplay
+
+A later Bonk2Gen opening-stage report includes intermittent held notes and an
+invisible-player stop. Its saved state has runtime fault3, required audio
+serviceFACB and driver fault1 (pending-tick overflow), without PCM underrun.
+The previous `pcm_service` loop could chase192 buffered samples indefinitely
+while synchronized register delivery consumed its headroom. This starved the
+main command/tick turn even though DAC polling continued.
+
+Main/priming/frontier service now calls `pcm_work` twice at most. Ordinary
+`music_yield` calls it once. DAC polling and `pcm_check_end` move into each
+bounded work call, so both entry paths retain them. The existing192-byte
+target and64-byte chunk are unchanged. Buffer capacities, pending-tick limit,
+ownership, refusal, PCM contents and compiled note streams remain unchanged.
+Only the scheduling quantum changes; the silent-fill optimization is retained.
+
+### Reproduction and evidence limits
+
+Bonk2Gen's `tools/test_gameplay_audio.py` reproduces the old fault at display8925
+and32 pending ticks; the longest queued-clock hold is28 displays. The final
+driver passes two30000-display input paths in both BlastEm and Genesis Plus GX:
+no runtime/driver faults or PCM underruns across120000 displays. Maximum
+pending counts are6/6 in BlastEm and8/6 in Genesis Plus GX. Longest queued-clock
+holds are3/3 and5/3 displays respectively. The dense path enables the real
+debug health option. Cold debug tune/music menu, title/difficulty/warm reset,
+logo and life-cue checks also pass. All game/bank bytes outside the driver and
+checksum remain identical; image size is unchanged. Short scheduling holds
+remain measurable; this does not establish exact note onset, arbitrary overload
+safety, electrical DAC timing or stock-hardware behavior. See Bonk2Gen's
+`docs/genesis-audio-runtime.md` for simulation cadence and reproduction limits.
