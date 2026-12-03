@@ -234,15 +234,21 @@ inefficiencies:
    `DIRTY` tail (`1F39..1F3F`) and `pcm_read_c` in the unused `OWNERS` tail
    (`1F29..1F2E`), avoiding redundant idle checks and keeping `code_end` at `1700`.
 
+6. `psg_output` now calls `music_sync_psg` before `pcm_rom_guard` (reusing `E`
+   instead of `PUSH`/`POP AF`, zero extra bytes), so synchronized music PSG
+   writes enqueued into Z80 RAM no longer stall on 68000 VDP DMA (`PROTECT`).
+   Direct `$7F11` PSG writes still honor `pcm_rom_guard`.
+
 ### Reproduction and evidence limits
 
 `tools/pcm_owner_smoke.py`, `tools/parts_limit_smoke.py --driver out/driver.bin`
 (NTSC and PAL, 16 logical parts) and `tools/adapter_test.py` pass with zero
 faults, zero underruns and intact stack guards. Against the rebuilt Bonk2Gen
-cartridge (`db7952ccc71c2f3401cd6b9e19804fced8d080b95e3e64381761496130269d3a`),
+cartridge, a 4,000-frame World 1 boss-song (song 11) + 5-stream SFX stress test
+drops from peak `PENDING = 24` to `19` (zero faults/underruns), and
 `tools/test_debug_boot_audio.py`, `tools/test_startup_audio.py` (peak pending
 ticks 20, max queued 11 across all four cases), 256-trial
 `tools/test_pcm_handoff.py` (`payload_exact`, worst step 39, zero faults/underruns)
-and 60,000-display BlastEm `tools/test_gameplay_audio.py` (`pending` 7/6, longest
+and 60,000-display BlastEm `tools/test_gameplay_audio.py` (`pending` 6/6, longest
 queued hold 4/3 displays, zero faults/underruns) all pass. These remain selected
 software-emulator observations, not stock-hardware or arbitrary-content proofs.

@@ -540,18 +540,18 @@ psg_restoring:
         LD A,E
 psg_output:
         CALL psg_volume
-        PUSH AF
+        LD E,A
         AND $F8
         CP $E0
         JR NZ,psg_not_noise_control
-        POP AF
+        LD A,E
         LD (NOISESHADOW),A
-        PUSH AF
 psg_not_noise_control:
-        CALL pcm_rom_guard
-        POP AF
+        LD A,E
         CALL music_sync_psg
         JR C,psg_write_done
+        CALL pcm_rom_guard
+        LD A,E
         LD ($7F11),A
 psg_write_done:
         POP HL
