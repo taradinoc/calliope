@@ -80,6 +80,24 @@ pcm_start:
         CALL pcm_prime
         POP AF
         LD (PCMSFX),A
+        OR A
+        JR Z,pcm_descriptor_restart
+        ; Prime the old source, then seek a neutral splice retaining146..161
+        ; samples of descriptor/refill runway. No neutral sample means no cut.
+        DI
+        EXX
+        LD A,C
+        EXX
+        EI
+        ADD A,144
+        LD L,A
+        LD H,$1C
+        CALL pcm_handoff_zero
+        JR NC,pcm_descriptor_restart
+        LD A,L
+        INC A
+        LD IYH,A
+        LD (OUTW),A
 pcm_descriptor_restart:
         ; Descriptors are bounded ROM blocks. Map once and copy four bytes
         ; between DAC/DMA checks; a protected transfer restarts after yielding.
@@ -175,14 +193,14 @@ pcm_service_loop:
         RST $08
         RET
 pcm_work:
-        RST $08
+        ; pcm_service already polls before the bounded completion check.
         DI
         EXX
         LD A,C
         EXX
         EI
         LD B,A
-        LD A,(OUTW)
+        LD A,IYH
         SUB B
         CP PCM_LOOKAHEAD
         RET NC
@@ -201,12 +219,12 @@ pcm_fill:
         SCF ; refill again until the output queue reaches its target
         RET
 pcm_fill_body:
-        LD D,$1C
-        LD A,(OUTW)
+        LD A,IYH
         LD E,A
         LD A,64
         LD ($1E9B),A
 pcm_segment:
+        LD D,$1C
         CALL pcm_publish
         RST $08
         LD A,(IX+12)
@@ -235,6 +253,15 @@ pcm_segment_bank:
         JR NC,pcm_segment_copy
         LD C,A
 pcm_segment_copy:
+        ; A shortened SFX tail can leave the writer at any byte. Never let
+        ; LDI carry a FIFO-page write into the shared ABI at 1D00h.
+        LD A,E
+        NEG
+        JR Z,pcm_segment_fifo_ready
+        CP C
+        JR NC,pcm_segment_fifo_ready
+        LD C,A
+pcm_segment_fifo_ready:
         RST $08
         LD A,C
         LD ($1E9C),A
@@ -308,30 +335,6 @@ pcm_segment_count:
 pcm_zeros:
         LD A,($1E9B)
         LD B,A
-pcm_zero_loop:
-        ; Compact silence batches leave room for priority arbitration in code.
-        LD A,B
-        CP 4
-        JR C,pcm_zero_tail
-        SUB 4
-        LD B,A
-        LD A,$80
-        LD (DE),A
-        INC E
-        LD (DE),A
-        INC E
-        LD (DE),A
-        INC E
-        LD (DE),A
-        INC E
-        LD A,E
-        LD (OUTW),A
-        LD IYH,A
-        RST $08
-        JR pcm_zero_loop
-pcm_zero_tail:
-        OR A
-        RET Z
 pcm_zero_byte:
         LD A,$80
         LD (DE),A
@@ -437,7 +440,7 @@ dac_empty_silence:
 
 
 ; The synchronous service already fills the whole lookahead in one call.
-; Prime once before changing ownership; queued PCM bytes remain immutable.
+; Prime before changing ownership; SFX may discard a neutral queued tail.
 pcm_prime EQU pcm_service
 dac_irq:
         LD A,(DACON)

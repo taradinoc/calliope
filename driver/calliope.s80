@@ -1421,6 +1421,21 @@ cache_patches_cold:
         IF $ > $1980
         ERROR "Cold patch loader exceeds track overlay"
         ENDIF
+; Only shorten a PCM tail within three DAC units below midpoint. Preserve
+; queued source; truncating a loud drum creates an artificial onset click.
+pcm_handoff_zero:
+        LD B,16
+pcm_handoff_seek:
+        INC L
+        LD A,(HL)
+        SUB $7D
+        CP 4
+        RET C
+        DJNZ pcm_handoff_seek
+        RET
+        IF $ > $1980
+        ERROR "PCM handoff helper exceeds track overlay"
+        ENDIF
         BLOCK $1980-$
 tone_group_extension_start:
         INCLUDE "tone_group.i80"
