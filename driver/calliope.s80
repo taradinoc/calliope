@@ -1056,12 +1056,7 @@ music_yield:
         LD A,(FILLRUN)
         OR A
         RET NZ
-        DI
-        EXX
-        LD A,IYH
-        SUB C
-        EXX
-        EI
+        CALL pcm_buffered
         CP 64
         RET NC
 music_yield_fill:
@@ -1421,21 +1416,6 @@ cache_patches_cold:
         IF $ > $1980
         ERROR "Cold patch loader exceeds track overlay"
         ENDIF
-; Only shorten a PCM tail within three DAC units below midpoint. Preserve
-; queued source; truncating a loud drum creates an artificial onset click.
-pcm_handoff_zero:
-        LD B,16
-pcm_handoff_seek:
-        INC L
-        LD A,(HL)
-        SUB $7D
-        CP 4
-        RET C
-        DJNZ pcm_handoff_seek
-        RET
-        IF $ > $1980
-        ERROR "PCM handoff helper exceeds track overlay"
-        ENDIF
         BLOCK $1980-$
 tone_group_extension_start:
         INCLUDE "tone_group.i80"
@@ -1624,6 +1604,30 @@ pan_from_part:
 pan_restore_end:
         IF $ > $1F05
         ERROR "Panning restore overlaps music patch shadows"
+        ENDIF
+; OWNERS occupies 1F20..1F28 (9 physical channels); keep the atomic consumer
+; reader in the unused tail, outside any overlay.
+        BLOCK $1F29-$
+pcm_read_c:
+        DI
+        EXX
+        LD A,C
+        EXX
+        EI
+        RET
+        IF $ > $1F30
+        ERROR "PCM consumer helper overlaps dirty channel flags"
+        ENDIF
+; DIRTY occupies 1F30..1F38; keep the bounded two-chunk service entry in its
+; unused tail, outside any overlay.
+        BLOCK $1F39-$
+pcm_prime:
+pcm_service:
+        CALL pcm_work
+        RET NC
+        JP pcm_work
+        IF $ > $1F40
+        ERROR "PCM service helper overlaps switch mask"
         ENDIF
         BLOCK $1F78-$
         DB $A5,$A5,$A5,$A5,$A5,$A5,$A5,$A5 ; main stack guard

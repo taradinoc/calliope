@@ -63,11 +63,7 @@ music_sync_drain:
         LD A,(SYNCHEADLEFT)
         OR A
         JR Z,music_sync_due
-        DI
-        EXX
-        LD A,C
-        EXX
-        EI
+        CALL pcm_read_c
         LD C,A
         LD A,B
         SUB C
@@ -90,12 +86,7 @@ music_sync_due:
         JR NZ,music_sync_low_pcm
         ; Do not monopolize a refill that has only published a few bytes.
         ; Recheck between writes so the producer always retains headroom.
-        DI
-        EXX
-        LD A,IYH
-        SUB C
-        EXX
-        EI
+        CALL pcm_buffered
         CP 32
         JR C,music_sync_low_pcm
         EX DE,HL

@@ -1,14 +1,7 @@
 music_sync_audio:
         ; Setup uses the same low-water check; frontier marks prime the full
         ; lookahead before capturing register writes.
-        DI
-        EXX
-        LD A,C
-        EXX
-        EI
-        LD B,A
-        LD A,(OUTW)
-        SUB B
+        CALL pcm_buffered
         CP 128 ; retain a video-frame of headroom before protected DMA
         RET NC
         JP pcm_service

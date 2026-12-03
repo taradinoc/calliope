@@ -76,28 +76,43 @@ pcm_music:
 pcm_music_accept:
         XOR A
 pcm_start:
+        ; Defer PCMSFX commit until pcm_armed so a PROTECT retry cannot let
+        ; pcm_check_end on a draining old source clear the new SFX flag.
         PUSH AF
-        CALL pcm_prime
-        POP AF
-        LD (PCMSFX),A
         OR A
-        JR Z,pcm_descriptor_restart
-        ; Prime the old source, then seek a neutral splice retaining146..161
-        ; samples of descriptor/refill runway. No neutral sample means no cut.
-        DI
-        EXX
-        LD A,C
-        EXX
-        EI
+        JR Z,pcm_start_prime
+        ; Only prime if buffered headroom is below 162 samples; require at least
+        ; 162 valid samples (allowing 1 IRQ tick) before scanning C+145..C+160
+        ; so the splice can never read past IYH into stale FIFO bytes.
+        CALL pcm_buffered
+        CP 162
+        JR NC,pcm_start_handoff
+        CALL pcm_prime
+        CALL pcm_buffered
+        CP 162
+        JR C,pcm_descriptor_restart
+pcm_start_handoff:
+        CALL pcm_read_c
         ADD A,144
         LD L,A
         LD H,$1C
-        CALL pcm_handoff_zero
-        JR NC,pcm_descriptor_restart
+        LD B,16
+pcm_handoff_seek:
+        INC L
+        LD A,(HL)
+        SUB $7D
+        CP 4
+        JR C,pcm_handoff_cut
+        DJNZ pcm_handoff_seek
+        JR pcm_descriptor_restart
+pcm_handoff_cut:
         LD A,L
         INC A
         LD IYH,A
         LD (OUTW),A
+        JR pcm_descriptor_restart
+pcm_start_prime:
+        CALL pcm_prime
 pcm_descriptor_restart:
         ; Descriptors are bounded ROM blocks. Map once and copy four bytes
         ; between DAC/DMA checks; a protected transfer restarts after yielding.
@@ -139,13 +154,12 @@ pcm_descriptor:
         LD (IX+5),A
         RST $08
         ; Loops are handled at the exact converted sample boundary.
-        LD A,(PCMDESC+13)
-        LD B,A
-        LD A,(PCMDESC+14)
-        OR B
-        LD B,A
-        LD A,(PCMDESC+15)
-        OR B
+        LD HL,PCMDESC+13
+        LD A,(HL)
+        INC HL
+        OR (HL)
+        INC HL
+        OR (HL)
         JR Z,pcm_no_loop
         LD HL,(PCMDESC+13)
         LD (IX+3),L
@@ -181,26 +195,27 @@ pcm_no_loop:
         LD (IX+10),A
         LD (IX+11),A
 pcm_armed:
+        POP AF
+        LD (PCMSFX),A
         LD (IX+12),1
         RET
 ; Main/priming/frontier preparation gets at most two chunks. Ordinary
 ; yield turns get one. All turns retain the same lookahead target, but none
 ; may wait indefinitely for that target while chip delivery consumes samples.
-pcm_service:
-        CALL pcm_work
-        CALL pcm_work
+pcm_buffered:
+        DI
+        EXX
+        LD A,IYH
+        SUB C
+        EXX
+        EI
         RET
+; Main/priming/frontier preparation gets at most two chunks (pcm_service at
+; $1F39). Ordinary yield turns call pcm_work once.
 pcm_work:
         RST $08
         CALL pcm_check_end
-        DI
-        EXX
-        LD A,C
-        EXX
-        EI
-        LD B,A
-        LD A,IYH
-        SUB B
+        CALL pcm_buffered
         CP PCM_LOOKAHEAD
         RET NC
         LD A,(PROTECT)
@@ -338,11 +353,14 @@ pcm_zero_byte:
         LD A,$80
         LD (DE),A
         INC E
-        ; Like pcm_copy, expose bytes through IYH and commit OUTW at the end.
-        ; A call/store/return per zero can lose the race to the consumer at
-        ; low headroom, repeatedly deferring synchronized music delivery.
+        ; Batch DAC polling every 4 bytes (matching pcm_copy's cadence) and
+        ; commit OUTW at the end, avoiding per-byte poll overhead on silence.
+        LD A,E
+        AND 3
+        JR NZ,pcm_zero_next
         LD IYH,E
         RST $08
+pcm_zero_next:
         DJNZ pcm_zero_byte
         JR pcm_publish
 pcm_publish:
@@ -378,11 +396,7 @@ pcm_source_end:
         LD (IX+12),2
         LD A,E
         LD (PCMEND),A
-        DI
-        EXX
-        LD A,C
-        EXX
-        EI
+        CALL pcm_read_c
         LD B,A
         LD A,E
         SUB B
@@ -393,11 +407,7 @@ pcm_check_end:
         LD A,(PCM0+12)
         CP 2
         RET NZ
-        DI
-        EXX
-        LD A,C
-        EXX
-        EI
+        CALL pcm_read_c
         LD B,A
         LD A,(PCMEND)
         SUB B
@@ -443,7 +453,6 @@ dac_empty_silence:
 
 ; Prime up to two chunks before changing ownership; SFX may discard a neutral
 ; queued tail. Ordinary yield turns use one chunk.
-pcm_prime EQU pcm_service
 dac_irq:
         LD A,(DACON)
         OR A

@@ -208,3 +208,41 @@ checksum remain identical; image size is unchanged. Short scheduling holds
 remain measurable; this does not establish exact note onset, arbitrary overload
 safety, electrical DAC timing or stock-hardware behavior. See Bonk2Gen's
 `docs/genesis-audio-runtime.md` for simulation cadence and reproduction limits.
+
+## PCM handoff safety, overlay removal and batched zero-fill
+
+Review of revisions 103..105 identified three driver hazards and two scheduling
+inefficiencies:
+
+1. `pcm_handoff_zero` lived at `1973..197E`, inside the `1940..197F` `TRACKS`
+   overlay overwritten by `channels_load` for 13..16-part songs. The neutral
+   splice search is now inlined in `pcm_start` inside permanent code (`< 1700`),
+   leaving `1940..197F` exclusively for the one-time `cache_patches_cold` loader.
+2. `pcm_start` previously scanned `C+145..C+160` without verifying `IYH-C >= 162`.
+   Under DMA `PROTECT` or the bounded two-chunk `pcm_prime`, a low FIFO could
+   scan past `IYH` into stale ring bytes and advance `IYH`/`OUTW` forward.
+   `pcm_start` now checks `pcm_buffered >= 162` first (skipping `pcm_prime` when
+   already satisfied), primes only if needed, and skips shortening if headroom
+   remains below 162.
+3. `PCMSFX` is now committed at `pcm_armed` (after `pcm_descriptor` completes)
+   so a `PROTECT` yield and `pcm_check_end` on a draining old source cannot clear
+   the new SFX flag.
+4. `pcm_zeros` batches `LD IYH,E` + `RST $08` every four bytes (`LD A,E; AND 3`)
+   instead of every byte, matching `pcm_copy`'s polling cadence for arbitrary
+   1..64 lengths.
+5. `pcm_service` (`CALL pcm_work; RET NC; JP pcm_work`) lives in the unused
+   `DIRTY` tail (`1F39..1F3F`) and `pcm_read_c` in the unused `OWNERS` tail
+   (`1F29..1F2E`), avoiding redundant idle checks and keeping `code_end` at `1700`.
+
+### Reproduction and evidence limits
+
+`tools/pcm_owner_smoke.py`, `tools/parts_limit_smoke.py --driver out/driver.bin`
+(NTSC and PAL, 16 logical parts) and `tools/adapter_test.py` pass with zero
+faults, zero underruns and intact stack guards. Against the rebuilt Bonk2Gen
+cartridge (`db7952ccc71c2f3401cd6b9e19804fced8d080b95e3e64381761496130269d3a`),
+`tools/test_debug_boot_audio.py`, `tools/test_startup_audio.py` (peak pending
+ticks 20, max queued 11 across all four cases), 256-trial
+`tools/test_pcm_handoff.py` (`payload_exact`, worst step 39, zero faults/underruns)
+and 60,000-display BlastEm `tools/test_gameplay_audio.py` (`pending` 7/6, longest
+queued hold 4/3 displays, zero faults/underruns) all pass. These remain selected
+software-emulator observations, not stock-hardware or arbitrary-content proofs.
