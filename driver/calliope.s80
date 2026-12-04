@@ -1589,6 +1589,8 @@ level_extension_end:
         BLOCK $1EF0-$
 silent_levels:
         DB 127,127,127,127
+        BLOCK BESTCHANNEL-$
+        DB 0 ; SFX victim channel scratch
         BLOCK $1EF7-$
 pan_restore_start:
 pan_from_part:

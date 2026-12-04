@@ -14,20 +14,10 @@ group_eligible:
         LD D,0
         LD A,E
         LD (PCMDESC+7),A
-        LD A,IXH
-        OR IXL
-        PUSH BC
-        PUSH DE
-        JR NZ,group_first_channel
-        ; With all contexts full, the first resource must retire a victim.
-        CALL fm_choose_victim
-        JR group_chosen
 group_choose_next:
         PUSH BC
         PUSH DE
-group_first_channel:
         CALL fm_choose_channel
-group_chosen:
         LD A,C
         POP DE
         POP BC

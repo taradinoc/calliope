@@ -558,7 +558,7 @@ static void startPcm(u32 descriptor, u8 source, u8 priority, u16 token)
 #endif
 }
 /* Same victim classes as the Z80 selector; leave all ownership intact. */
-static u8 chooseEffectChannel(u16 eligible, u8 priority, u8 victimsOnly)
+static u8 chooseEffectChannel(u16 eligible, u8 priority)
 {
     u8 i, j, chosen = 255;
     u8 bestClass = 255, bestPriority = 255, bestRank = 255;
@@ -568,7 +568,6 @@ static u8 chooseEffectChannel(u16 eligible, u8 priority, u8 victimsOnly)
         {
             u8 owner = owners[i], cls, prio = 0, rank = i < 8 ? ranks[i] : 0;
             u32 age = 0;
-            if (!owner && victimsOnly) continue;
             if (owner)
             {
                 ClhSfx *e = &effects[owner - 1];
@@ -624,7 +623,7 @@ static void startEffect(u32 descriptor, u8 priority, u16 token)
         eligible = type == 10 ? 31 : 224;
         while (needed--)
         {
-            chosen = chooseEffectChannel((u16)(eligible & ~mask), priority, freeIndex == 255 && !mask);
+            chosen = chooseEffectChannel((u16)(eligible & ~mask), priority);
             if (chosen == 255) return;
             mask |= 1 << chosen;
         }
@@ -643,7 +642,7 @@ static void startEffect(u32 descriptor, u8 priority, u16 token)
         }
     }
     else
-        chosen = chooseEffectChannel(eligible, priority, freeIndex == 255);
+        chosen = chooseEffectChannel(eligible, priority);
     if (chosen == 255)
         return;
     if (!mask)
@@ -658,7 +657,21 @@ static void startEffect(u32 descriptor, u8 priority, u16 token)
                 freeIndex = victim;
         }
     if (freeIndex == 255)
-        return;
+    {
+        u8 lowest = priority;
+        u32 oldest = 0;
+        for (i = 0; i < 4; i++)
+            if (effects[i].priority < lowest ||
+                (freeIndex != 255 && effects[i].priority == lowest && effects[i].age < oldest))
+            {
+                freeIndex = i;
+                lowest = effects[i].priority;
+                oldest = effects[i].age;
+            }
+        if (freeIndex == 255)
+            return;
+        releaseEffect(freeIndex);
+    }
     {
         ClhSfx *e = &effects[freeIndex];
         clear(e, sizeof(*e));

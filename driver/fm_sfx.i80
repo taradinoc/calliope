@@ -3,6 +3,7 @@
 TARGET  EQU $1EDD
 BESTPRI EQU $1EDE
 BESTAGE EQU $1EDF
+BESTCHANNEL EQU $1EF4
 FREEINST EQU $1EBE ; two bytes; must end before PCMSFX at $1EC0
         IF FREEINST+2 > PCMSFX
         ERROR "SFX allocation pointer overlaps PCM ownership"
@@ -75,6 +76,15 @@ sfx_release_slot:
         LD H,$1F
         LD (HL),0
         RET
+; C=physical channel. Return its one-based owner, or zero.
+fm_channel_owner:
+        LD A,C
+        OR $20
+        LD L,A
+        LD H,$1F
+        LD A,(HL)
+        OR A
+        RET
 ; A=one-based instance -> IX. Preserves BC/DE.
 fm_instance:
         DEC A
@@ -103,27 +113,19 @@ fm_desc_read:
         LD A,(PCMDESC+2)
         CP 4
         JP NC,noise_allocate
-        LD A,IXH
-        OR IXL
-        JR Z,fm_single_victim
         CALL fm_choose_channel
         RET Z
-        JR C,fm_single_preempt
-        LD IX,(FREEINST)
-        JP fm_acquire
-fm_single_victim:
-        CALL fm_choose_victim
-        RET Z
-fm_single_preempt:
-        LD HL,OWNERS
-        LD B,0
-        ADD HL,BC
-        LD A,(HL)
-        CALL fm_instance
-        CALL fm_release
-        LD A,(TARGET)
-        LD C,A
-        JP fm_acquire
+        XOR A
+        LD (TARGET),A
+        LD D,A
+        INC C
+        LD A,128
+fm_single_bit:
+        RLCA
+        DEC C
+        JR NZ,fm_single_bit
+        LD E,A
+        JP noise_mask_low
 ; Locate a free context without touching any active owner.
 fm_find_instance:
         LD IX,$1800
@@ -185,23 +187,22 @@ fm_channel_ready:
         OR A
         RET
 fm_choose_victim:
+        LD A,(PCMDESC+7)
+        LD E,A
+        LD D,0
+fm_choose_mask_victim:
         LD A,255
-        LD (TARGET),A
+        LD (BESTCHANNEL),A
         LD A,(TEMP+7)
         LD (BESTPRI),A
         XOR A
         LD (BESTAGE),A
-        LD A,(PCMDESC+7)
-        LD E,A
         LD C,0
 fm_victim_loop:
-        SRL E
+        SRL D
+        RR E
         JR NC,fm_victim_next
-        LD HL,OWNERS
-        LD B,0
-        ADD HL,BC
-        LD A,(HL)
-        OR A
+        CALL fm_channel_owner
         JR Z,fm_victim_next
         CALL fm_instance
         LD A,(TEMP+7)
@@ -221,13 +222,13 @@ fm_victim_choose:
         LD A,(IX+3)
         LD (BESTAGE),A
         LD A,C
-        LD (TARGET),A
+        LD (BESTCHANNEL),A
 fm_victim_next:
         INC C
         LD A,C
-        CP 8
+        CP 9
         JR C,fm_victim_loop
-        LD A,(TARGET)
+        LD A,(BESTCHANNEL)
         CP 255
         RET Z
         LD C,A
@@ -238,8 +239,6 @@ fm_acquire:
         LD (IX+10),A
         LD (IX+1),C
         LD (CURSFX),IX
-        LD A,C
-        CALL keyoff
         ; Active ranks form a permutation 0..count-1, so age never wraps.
         PUSH IX
         LD IX,$1800
@@ -269,13 +268,6 @@ fm_age_next:
         LD (IX+7),H
         LD A,(RPTR+2)
         LD (IX+8),A
-        CALL fm_owner_number
-        LD L,C
-        SET 5,L
-        LD H,$1F
-        LD (HL),B
-        SET 4,L
-        LD (HL),1
         JP sfx_loop_init
 fm_sfx_tick:
         LD HL,(SEQ)

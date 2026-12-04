@@ -6,7 +6,8 @@ ROOT=Path(__file__).resolve().parents[1]
 
 def main():
     ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('--rom',type=Path,required=True);ap.add_argument('--driver',type=Path,required=True)
-    ap.add_argument('--pal',action='store_true');ap.add_argument('--consumer-title',action='store_true');ap.add_argument('--editor-player',action='store_true');a=ap.parse_args()
+    ap.add_argument('--pal',action='store_true');ap.add_argument('--consumer-title',action='store_true');ap.add_argument('--editor-player',action='store_true')
+    ap.add_argument('--editor-assets',type=Path,default=ROOT/'editor/assets');a=ap.parse_args()
     raw=bytearray(a.rom.read_bytes());base=raw.index(b'BGM1');u24=lambda p:int.from_bytes(raw[p:p+3],'little')
     table=base+u24(base+13);entries=range(table,table+raw[base+7]*16,16)
     pcm=next(p for p in entries if raw[p+2]==1 and u24(p+7)>=8192)
@@ -18,6 +19,11 @@ def main():
         address=put(stream)-base
         return put(struct.pack('<HBB',600,kind,2)+address.to_bytes(3,'little')+bytes((mask,))+(address if loop else 0).to_bytes(3,'little')+bytes(5))-base
     blockers={mask:descriptor(8,mask,bytes((0,255,255)),True) for mask in range(1,32)}
+    hold=bytes((0,255,255))
+    noise_pair=descriptor(5,128,hold,True)
+    tone_group=descriptor(7,2,hold,True)
+    psg_blockers=[descriptor(6,mask,hold,True) for mask in (1,2,4,8)]
+    single_fm=descriptor(2,16,hold,True)
     groups={}
     for count in range(2,6):
         stream=bytearray()
@@ -34,7 +40,7 @@ def main():
     if a.editor_player:
         from calliope.editor.preview import make_rom
         bank=raw[base:];bank[21]=int(a.pal)
-        raw,_=make_rom(bank,ROOT/'editor/assets','pal' if a.pal else 'ntsc','z80')
+        raw,_=make_rom(bank,a.editor_assets,'pal' if a.pal else 'ntsc','z80')
     needle=a.driver.read_bytes()[0x38:0x50]
     with tempfile.TemporaryDirectory(prefix='fm-group-') as temp:
         output=Path(temp);rom=output/'test.bin';rom.write_bytes(raw)
@@ -93,6 +99,26 @@ def main():
             for i in range(4):play(blockers[1<<i],1,20+i)
             play(groups[2],2,30);assert owned(30)==[0,4] and not owned(20)
             for i in range(1,4):assert owned(20+i)==[i]
+            # Free channels can still require a victim from the other chip.
+            cold()
+            for i,priority in enumerate((3,1,1,2)):play(blockers[1<<i],priority,70+i)
+            play(noise_pair,1,74);assert not owned(74)
+            assert all(owned(70+i)==[i] for i in range(4))
+            play(noise_pair,4,75);assert owned(75)==[7,8] and not owned(71)
+            assert all(owned(70+i)==[i] for i in (0,2,3))
+            cold()
+            for i in range(4):play(blockers[1<<i],2,70+i)
+            play(tone_group,3,75);assert owned(75)==[6,7] and not owned(70)
+            cold()
+            for i in range(3):play(blockers[1<<i],1,70+i)
+            play(psg_blockers[2],4,73);play(noise_pair,3,75)
+            assert not owned(75) and owned(73)==[7]
+            assert all(owned(70+i)==[i] for i in range(3))
+            for effect,channels in ((single_fm,[4]),(groups[2],[3,4])):
+                cold()
+                for i,blocker in enumerate(psg_blockers):play(blocker,2,80+i)
+                play(effect,3,84);assert owned(84)==channels and not owned(80)
+                assert all(owned(80+i)==[5+i] for i in (1,2,3))
             # Preempting one group resource releases its whole instance.
             cold();play(groups[3],2,40);play(blockers[16],3,41)
             assert not owned(40) and owned(41)==[4]

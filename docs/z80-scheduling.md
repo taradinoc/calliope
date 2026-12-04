@@ -132,7 +132,7 @@ Kind10 selects2..5 FM resources through the same candidate selector as single
 FM/tone effects. Kind7 uses that selector for PSG groups. Selection is a RAM-only
 bounded scan (at most five passes across eight slots); ownership is committed
 only after the complete mask and a shared context are available. A full context
-pool forces a lower-priority/oldest eligible SFX victim first. Both singles and
+pool can evict the lowest-priority active effect on another channel when no channel victim supplies a context. Equal-priority effects cannot be evicted. Older effects are evicted first among ties. Both singles and
 groups now take the first inactive context. The instance's existing byte14
 stores the physical FM mask or compact PSG mask; no resident state is added.
 

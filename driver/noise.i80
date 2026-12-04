@@ -37,11 +37,7 @@ noise_validate:
         SRL D
         RR E
         JR NC,noise_valid_next
-        LD HL,OWNERS
-        LD B,0
-        ADD HL,BC
-        LD A,(HL)
-        OR A
+        CALL fm_channel_owner
         JR Z,noise_valid_next
         CALL fm_instance
         LD A,(TEMP+7)
@@ -62,7 +58,16 @@ noise_validated:
         LD HL,(FREEINST)
         LD A,H
         OR L
+        JR NZ,noise_has_context
+        ; All requested channels are free of SFX, but the contexts are full.
+        LD DE,511
+        CALL fm_choose_mask_victim
         RET Z
+        CALL fm_channel_owner
+        CALL fm_instance
+        LD (FREEINST),IX
+        CALL fm_release
+noise_has_context:
         LD DE,(PCMDESC+11)
         LD A,(TARGET)
         LD C,A
@@ -70,11 +75,7 @@ noise_preempt:
         SRL D
         RR E
         JR NC,noise_preempt_next
-        LD HL,OWNERS
-        LD B,0
-        ADD HL,BC
-        LD A,(HL)
-        OR A
+        CALL fm_channel_owner
         JR Z,noise_preempt_next
         PUSH BC
         PUSH DE

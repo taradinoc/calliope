@@ -79,12 +79,15 @@ static void multi_psg(void)
     startEffect(100,5,14);assert(owners[5]==owners[7] && owners[7]==owners[8] && owners[5]);
     data[102]=3;data[107]=128;startEffect(100,5,15);assert(owners[5]==owners[7] && owners[7]==owners[8]);
     startEffect(100,6,16);assert(!owners[5] && owners[7] && !owners[8]);
-    /* One context per effect; no free context means no partial claim. */
+    /* An equal-priority context cannot be displaced for an otherwise free set. */
     reset();data[102]=2;
     for(i=0;i<4;i++) { data[107]=(u8)(1<<i);startEffect(100,2,(u16)(20+i)); }
-    data[102]=6;data[107]=15;startEffect(100,3,30);
+    data[102]=6;data[107]=15;startEffect(100,2,30);
     for(i=5;i<9;i++) assert(!owners[i]);
     for(i=0;i<4;i++) assert(effects[i].active && effects[i].token==20+i);
+    startEffect(100,3,31);
+    assert(!owners[0] && effects[0].token==31);
+    for(i=5;i<9;i++) assert(owners[i]==1);
     /* Loop termination, music stop, token stop and stop-all release the set. */
     reset();data[102]=6;data[107]=15;put24(data+108,256);startEffect(100,2,40);
     decode(1);decode(1);assert(effects[0].active && !localFault);
@@ -197,10 +200,11 @@ static void multi_fm(void)
     startEffect(100,5,14);assert(owners[0] && owners[0]==owners[4]);
     data[102]=2;data[107]=16;startEffect(100,5,15);assert(owners[0]==owners[4]);
     startEffect(100,6,16);assert(!owners[0] && owners[4] && effects[owners[4]-1].token==16);
-    /* Four unrelated PSG contexts cannot be partially displaced. */
-    reset();data[102]=3;for(i=0;i<3;i++) { data[107]=(u8)(32<<i);startEffect(100,1,(u16)(20+i)); }
-    data[102]=4;startEffect(100,1,23);data[102]=8;data[107]=31;startEffect(100,3,30);
-    for(i=0;i<5;i++) assert(!owners[i]);for(i=0;i<4;i++) assert(effects[i].active && effects[i].token==20+i);
+    /* Evict the lowest-priority context, breaking ties by oldest start. */
+    reset();data[102]=3;for(i=0;i<3;i++) { data[107]=(u8)(32<<i);startEffect(100,i?1:2,(u16)(20+i)); }
+    data[102]=4;startEffect(100,2,23);data[102]=8;data[107]=31;startEffect(100,3,30);
+    for(i=0;i<5;i++) assert(owners[i]==2);
+    assert(!owners[6] && effects[1].token==30 && effects[0].token==20 && effects[2].token==22 && effects[3].token==23);
     /* A persistent five-channel effect is one instance and retains ownership. */
     reset();data[102]=8;data[107]=31;put24(data+108,256);startEffect(100,2,40);
     for(i=0;i<5;i++) assert(owners[i]==1);
@@ -244,7 +248,7 @@ static void fm_groups(void)
     reset();data[102]=8;data[107]=3;startEffect(100,1,10);
     data[107]=16;startEffect(100,8,11);data[202]=10;data[207]=5;put24(data+204,512);
     startEffect(200,2,12);assert(effects[0].active && effects[0].token==10 && effects[1].active && effects[1].token==11 && !owners[2] && !owners[3]);
-    /* A full context pool must select a lower-priority FM owner before free FM5. */
+    /* A full context pool must still accept an eligible two-voice effect. */
     reset();data[102]=2;
     for(i=0;i<4;i++) { data[107]=(u8)(1<<i);startEffect(100,1,(u16)(20+i)); }
     data[202]=10;data[207]=2;startEffect(200,2,30);
