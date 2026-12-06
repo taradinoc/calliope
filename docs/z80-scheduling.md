@@ -252,3 +252,57 @@ ticks 20, max queued 11 across all four cases), 256-trial
 and 60,000-display BlastEm `tools/test_gameplay_audio.py` (`pending` 6/6, longest
 queued hold 4/3 displays, zero faults/underruns) all pass. These remain selected
 software-emulator observations, not stock-hardware or arbitrary-content proofs.
+
+## Backlogged batch draining and Z80 hot-path reductions (2026-12-06)
+
+Z80 per-PC cycle profiling of Bonk2Gen's World 1 boss fight (stage `8:0`,
+song 11 plus overlapping boss/player SFX) identified a positive-feedback
+thrashing loop once `PENDING >= 3` saturates `A'` to zero, alongside four
+high-frequency CPU bottlenecks:
+
+1. **Batch-drain expired `music_sync` queues:** When `A' == 0` mid-tick,
+   `music_sync_arm` previously armed `IYL = 1` and `music_sync_enqueue` polled
+   `RST $08` immediately, draining each register write in its own
+   `music_sync_dac` entry/exit and resetting `SYNCOWNER = 255` on every write.
+   `music_sync_arm` now leaves `IYL = 0` when `A' == 0` so all writes of a
+   backlogged tick accumulate in `SYNCQ`; `music_sync_kick` (at `19F3..19FC`,
+   called from `music_sync_restore`, `music_sync_room` when full, and
+   `music_sync_flush`) arms `IYL = 1` + `RST $08` once per batch. On-time
+   ticks (`A' > 0`) retain identical arming and deadlines.
+2. **Inline Timer-B check in `dac_tick`:** `dac_tick` now executes `RRA; CALL
+   C,frame_signal` directly (using the previously unused `$002F` byte) instead
+   of `CALL timer_b_probe`, saving 18 T-states per DAC sample (~1,900 T/frame).
+3. **Hoist batch guards and compact YM writes in `music_sync_drain`:**
+   `PATCHBUSY`/`CONTEXT` and `pcm_buffered >= 32` are checked once per due
+   batch (when `SYNCOWNER == 255`, preserving time-eligibility-before-guards)
+   and re-armed after `patch_transfer` (`music_sync_reset_owner`). YM port
+   writes use `LD (HL),D; INC L; LD (HL),E` (`HL = $4000/$4002`), saving both
+   cycles and code bytes.
+4. **Unroll silent FIFO fill and `fetch_copy`, hoist `fetch` DAC poll:**
+   `pcm_zeros` writes four `$80` bytes per `LD IYH,A; RST $08` poll using
+   `LD (HL),D; INC L`; `fetch_copy` copies 12 bytes in two 6-byte groups
+   between `PROTECT` checks; `RST $08` moves from every RAM-cached `fetch` hit
+   to once per opcode in `decode` (and the redundant `RST $30` in
+   `decode_normal` is removed). `code_end` is `16FEh` (`<= 1700h`); the
+   8192-byte image, 48-entry sync queue, 256-byte FIFO and stack guards are
+   unchanged.
+
+### Reproduction and evidence limits
+
+- Calliope `tools/pcm_owner_smoke.py`, `tools/parts_limit_smoke.py --driver
+  out/driver.bin` (NTSC, 16 voices) and `tools/adapter_test.py` pass with zero
+  faults and zero underruns.
+- Bonk2Gen stage `8:0` (3,000 frames, scripted play): peak `PENDING` drops from
+  8 to 3 in both Genesis Plus GX and BlastEm; frames with `PENDING >= 3` drop
+  from 85 to 3 (Genesis Plus GX) and 81 to 3 (BlastEm), zero faults/underruns.
+- Bonk2Gen stage `8:0` heavy continuous-action stress (3,000 frames, 165-196
+  SFX): peak `PENDING` drops from 17 to 4 (Genesis Plus GX) and 15 to 3
+  (BlastEm); frames with `PENDING >= 5` drop from 213/203 to 0/0, zero
+  faults/underruns.
+- Bonk2Gen `tools/test_startup_audio.py` passes all four cases (peak `PENDING`
+  6-8, max queued 3-5, down from 20/11); `tools/test_pickup_audio.py`,
+  `tools/test_life_audio.py`, `tools/test_elevator_audio.py` and 60,000-display
+  BlastEm `tools/test_gameplay_audio.py` (`pending` 4/4, longest queued hold
+  4/2 displays, zero faults/underruns) all pass.
+- These are software-emulator observations on selected scripts, not
+  stock-hardware timing proofs or guarantees against arbitrary overload.

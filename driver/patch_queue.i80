@@ -19,4 +19,5 @@ patch_commit_normal:
         LD (PREMODE),A
 patch_commit_transfer:
         CALL patch_transfer
-        JR music_sync_written
+        RST $08
+        JP music_sync_reset_owner

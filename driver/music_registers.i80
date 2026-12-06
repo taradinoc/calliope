@@ -6,6 +6,7 @@ music_sync_room:
         LD A,(SYNCQCOUNT)
         CP 48
         JR C,music_sync_store
+        CALL music_sync_kick
         CALL music_yield
         JR music_sync_room
 music_sync_store:
@@ -33,7 +34,6 @@ music_sync_tail_ready:
         DEC A
         JR NZ,music_sync_enqueued
         CALL music_sync_arm
-        RST $08
 music_sync_enqueued:
         POP HL
         RET
@@ -52,6 +52,7 @@ music_sync_dac:
         PUSH BC
         PUSH DE
         PUSH HL
+music_sync_reset_owner:
         LD A,255
         LD (SYNCOWNER),A
 music_sync_drain:
@@ -77,19 +78,23 @@ music_sync_drain:
 music_sync_future:
         INC A
         LD IYL,A
-        JP music_sync_done
+        JR music_sync_done
 music_sync_due:
+        LD A,(SYNCOWNER)
+        ADD A,A
+        JR NC,music_sync_pop
         EX DE,HL
         LD HL,(PATCHBUSY) ; high byte is CONTEXT
         LD A,H
         OR L
         JR NZ,music_sync_low_pcm
         ; Do not monopolize a refill that has only published a few bytes.
-        ; Recheck between writes so the producer always retains headroom.
+        ; Recheck on batch entry and after any patch upload.
         CALL pcm_buffered
         CP 32
         JR C,music_sync_low_pcm
         EX DE,HL
+music_sync_pop:
         ; With a synchronous refill and saved caller registers, RAM-only delivery
         ; may run on the producer stack. ROM reads retain their own DMA guard.
         INC L
@@ -137,22 +142,18 @@ music_sync_owner_cached:
         LD A,C
         CP 5
         JR NC,music_sync_psg_out
+        LD HL,$4000
         LD A,D
         CP $28
         JR Z,music_sync_port0
         LD A,C
         CP 3
         JR C,music_sync_port0
-        LD A,D
-        LD ($4002),A
-        LD A,E
-        LD ($4003),A
-        JR music_sync_written
+        LD L,2
 music_sync_port0:
-        LD A,D
-        LD ($4000),A
-        LD A,E
-        LD ($4001),A
+        LD (HL),D
+        INC L
+        LD (HL),E
         JR music_sync_written
 music_sync_psg_out:
         LD A,E

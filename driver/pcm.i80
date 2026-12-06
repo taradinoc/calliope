@@ -341,28 +341,43 @@ pcm_segment_remaining:
         JR NC,pcm_segment_count
         DEC (IX+5)
 pcm_segment_count:
-        LD A,($1E9B)
+        LD HL,$1E9B
+        LD A,(HL)
         SUB C
-        LD ($1E9B),A
+        LD (HL),A
         JP NZ,pcm_segment
         JR pcm_publish
 pcm_zeros:
         LD A,($1E9B)
+        EX DE,HL
+        LD D,$80
+pcm_zero_quad:
+        SUB 4
+        JR C,pcm_zero_tail
+        LD (HL),D
+        INC L
+        LD (HL),D
+        INC L
+        LD (HL),D
+        INC L
+        LD (HL),D
+        INC L
         LD B,A
-pcm_zero_byte:
-        LD A,$80
-        LD (DE),A
-        INC E
-        ; Batch DAC polling every 4 bytes (matching pcm_copy's cadence) and
-        ; commit OUTW at the end, avoiding per-byte poll overhead on silence.
-        LD A,E
-        AND 3
-        JR NZ,pcm_zero_next
-        LD IYH,E
+        LD A,L
+        LD IYH,A
         RST $08
-pcm_zero_next:
-        DJNZ pcm_zero_byte
-        JR pcm_publish
+        LD A,B
+        JR pcm_zero_quad
+pcm_zero_tail:
+        ADD A,4
+        JR Z,pcm_zero_done
+        LD B,A
+pcm_zero_one:
+        LD (HL),D
+        INC L
+        DJNZ pcm_zero_one
+pcm_zero_done:
+        LD E,L
 pcm_publish:
         LD A,E
         LD (OUTW),A

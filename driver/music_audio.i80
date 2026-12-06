@@ -10,6 +10,7 @@ music_sync_flush:
         LD A,(SYNCQCOUNT)
         OR A
         RET Z
+        CALL music_sync_kick
         CALL music_yield
         JR music_sync_flush
 

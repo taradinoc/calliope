@@ -205,7 +205,6 @@ read_done:
 SEQCACHE EQU $1900
 SEQVALID EQU $1F4D
 fetch:
-        RST $08
         LD A,(SEQVALID)
         OR A
         JR Z,fetch_miss
@@ -252,6 +251,8 @@ fetch_copy:
         LD A,(PROTECT)
         OR A
         JR NZ,fetch_protected
+        LDI
+        LDI
         LDI
         LDI
         LDI
@@ -377,10 +378,14 @@ start:
         LD (ORDER),A
         LD HL,SHARED+33
         INC (HL) ; odd: elapsed publication in progress
-        LD (TICK),A
-        LD (TICK+1),A
-        LD (TICK+2),A
-        LD (TICK+3),A
+        LD HL,TICK
+        LD (HL),A
+        INC L
+        LD (HL),A
+        INC L
+        LD (HL),A
+        INC L
+        LD (HL),A
         LD HL,(TEMP+2)
         LD (GEN),HL
         LD HL,SHARED+33
@@ -485,6 +490,7 @@ tick_wait:
         DEC (HL)
         RET NZ
 decode:
+        RST $08
         CALL fetch
         CP $80
         JR C,decode_patch
@@ -521,7 +527,6 @@ decode_normal:
         JP Z,pan_op
         CP $20
         JP Z,event_op
-        RST $30
         SUB $30
         CP 12
         JR NC,decode_high_other
@@ -1153,9 +1158,6 @@ prefetch_queue_op:
 level_single_output:
         CALL ym
         JP decode
-timer_b_probe:
-        RRA
-        RET NC
 ; Timer B is the audio clock; VBlank only provides an urgent DAC poll.
 ; One B increment is 16128 master clocks. Fractional 55/56 (NTSC) or
 ; 54/55 (PAL) periods average 59.9981/59.9999 Hz without video catch-up bursts.
@@ -1419,6 +1421,13 @@ cache_patches_cold:
         BLOCK $1980-$
 tone_group_extension_start:
         INCLUDE "tone_group.i80"
+music_sync_kick:
+        LD A,(SYNCHEADLEFT)
+        OR A
+        RET NZ
+        LD IYL,1
+        RST $08
+        RET
 tone_group_extension_end:
         IF $ > $1A00
         ERROR "Tone-group helpers overlap synchronized chip queue"

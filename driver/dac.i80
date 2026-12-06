@@ -5,7 +5,8 @@ dac_service:
         RRCA
         JR NC,dac_no_tick
 dac_tick:
-        CALL timer_b_probe
+        RRA
+        CALL C,frame_signal
         LD (HL),$27
         LD A,$1F
         LD (DE),A
