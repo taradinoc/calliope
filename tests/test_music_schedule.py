@@ -89,6 +89,16 @@ class MusicSchedule(unittest.TestCase):
         self.assertIn((1, 0x53, b"\x19"), actual)
         self.assertIn((2, 0x37, bytes((30, 31, 32, 25, 12))), actual)
 
+    def test_two_operator_compacts_and_pan_deduplicates_per_pass(self):
+        raw = (note(0) + bytes((0, 1, 0x16, 0, 192)) + level(25, operator=40)
+               + bytes((0, 1, 0x16, 0, 128)) + bytes((0, 1)))
+        actual = events(prepare([raw], [0], [0xFF])[0][1])
+        self.assertIn((1, 0x52, b"\x28"), actual)
+        self.assertIn((1, 0x53, b"\x19"), actual)
+        self.assertFalse(any(t == 1 and op == 0x37 for t, op, _ in actual))
+        self.assertEqual([(t, payload) for t, op, payload in actual if op == 0x16],
+                         [(0, b"\xc0"), (2, b"\x80")])
+
     def test_loop_tail_prepares_entry_and_first_pass_keeps_fallback_commit(self):
         intro = note(0) + bytes((0, 6)) + level(127) + bytes((0, 2))
         body = note(1) + bytes((0, 4)) + note(0) + bytes((0, 2)) + level(127) + bytes((0, 2))

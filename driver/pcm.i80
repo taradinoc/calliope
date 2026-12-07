@@ -141,17 +141,14 @@ pcm_descriptor:
         LD (IX+15),H
         LD HL,PCMDESC+4
         CALL relative
-        LD HL,(RPTR)
-        LD (IX+0),L
-        LD (IX+1),H
-        LD A,(RPTR+2)
-        LD (IX+2),A
+        LD HL,RPTR
+        LD DE,PCM0
+        LD BC,3
+        LDIR
         RST $08
-        LD HL,(PCMDESC+7)
-        LD (IX+3),L
-        LD (IX+4),H
-        LD A,(PCMDESC+9)
-        LD (IX+5),A
+        LD HL,PCMDESC+7
+        LD C,3
+        LDIR
         RST $08
         ; Loops are handled at the exact converted sample boundary.
         LD HL,PCMDESC+13
@@ -161,11 +158,10 @@ pcm_descriptor:
         INC HL
         OR (HL)
         JR Z,pcm_no_loop
-        LD HL,(PCMDESC+13)
-        LD (IX+3),L
-        LD (IX+4),H
-        LD A,(PCMDESC+15)
-        LD (IX+5),A
+        LD HL,PCMDESC+13
+        LD DE,PCM0+3
+        LD BC,3
+        LDIR
         LD HL,(PCMDESC+10)
         LD DE,(RPTR)
         ADD HL,DE
@@ -191,9 +187,12 @@ pcm_descriptor:
         JR pcm_armed
 pcm_no_loop:
         XOR A
-        LD (IX+9),A
-        LD (IX+10),A
-        LD (IX+11),A
+        LD HL,PCM0+9
+        LD (HL),A
+        INC L
+        LD (HL),A
+        INC L
+        LD (HL),A
 pcm_armed:
         POP AF
         LD (PCMSFX),A
@@ -302,8 +301,11 @@ pcm_copy:
         OR A
         JR NZ,pcm_copy_protected
         LD A,C
-        CP 5
+        CP 8
         JR C,pcm_tail
+        LDI
+        LDI
+        LDI
         LDI
         LDI
         LDI

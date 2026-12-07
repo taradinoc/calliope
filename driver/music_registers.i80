@@ -78,14 +78,16 @@ music_sync_drain:
 music_sync_future:
         INC A
         LD IYL,A
-        JR music_sync_done
+        JP music_sync_done
 music_sync_due:
         LD A,(SYNCOWNER)
         ADD A,A
         JR NC,music_sync_pop
         EX DE,HL
-        LD HL,(PATCHBUSY) ; high byte is CONTEXT
+        LD HL,(PATCHBUSY) ; L = PATCHBUSY, H = CONTEXT
         LD A,H
+        OR A
+        JR NZ,music_sync_defer
         OR L
         JR NZ,music_sync_low_pcm
         ; Do not monopolize a refill that has only published a few bytes.
@@ -162,6 +164,9 @@ music_sync_written:
         EI
         RST $08
         JP music_sync_drain
+music_sync_defer:
+        LD IYL,0 ; re-armed by music_sync_kick when fm_sfx_tick clears CONTEXT
+        JR music_sync_done
 music_sync_low_pcm:
         LD IYL,1 ; let the PCM producer run before further register delivery
 music_sync_done:

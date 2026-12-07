@@ -325,8 +325,7 @@ fm_no_cache_change:
         LD (SEQ+2),A
         POP HL
         LD (SEQ),HL
-        RST $08
-        RET
+        JP music_sync_kick
 fm_sfx_end:
         LD IX,(CURSFX)
         JP sfx_loop_end

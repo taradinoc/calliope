@@ -306,3 +306,44 @@ high-frequency CPU bottlenecks:
   4/2 displays, zero faults/underruns) all pass.
 - These are software-emulator observations on selected scripts, not
   stock-hardware timing proofs or guarantees against arbitrary overload.
+
+## Rev-13 stream compaction, SFX-context sync deferral and 8x PCM copy (2026-12-06)
+
+Key-on timestamp tracing across Bonk2Gen's World 1 boss song (song 11) loop
+point (Order 8 -> Order 1, the densest order in the song) showed that an FM
+SFX burst overlapping Order 1 could still stretch a 6-frame (100 ms) beat to
+8.06 frames (134 ms) and snap back to 3.47 frames (58 ms), driven by three
+remaining hotspots:
+
+1. **Compact 2-operator TL updates and deduplicate unchanged pan (`music_schedule.py`):**
+   In song 11, all 1,186 `0x37` level opcodes changed only 2 operators (and
+   94.7% of Order 1 `0x16` pan writes repeated the same value). Revision-13
+   scheduling now emits two `0x50..0x53` single-operator writes when 1 or 2
+   operators change with an unchanged sensitivity mask, and suppresses
+   redundant `0x16` pan writes on unique FM parts (resetting at loop entry and
+   on `0x10`/`0x3B`). This shrinks Bonk2Gen's compiled bank by 40,192 bytes
+   (582,344 -> 542,152) and removes ~3,500 redundant YM writes in song 11.
+2. **Defer `music_sync_dac` while `CONTEXT != 0` (`music_registers.i80`, `fm_sfx.i80`):**
+   When `fm_sfx_tick` is active (`CONTEXT == 1`), `music_sync_due` now sets
+   `IYL = 0` (`music_sync_defer`) instead of retrying `IYL = 1` on every DAC
+   sample, and `fm_sfx_tick` tail-calls `music_sync_kick` after clearing
+   `CONTEXT = 0`.
+3. **Unroll `pcm_copy` to 8x `LDI` (`pcm.i80`):**
+   Cuts per-chunk loop/poll overhead during active PCM; cold `pcm_start` field
+   copies use `LDIR` to keep `code_end` at `16FDh` (`<= 1700h`).
+
+### Reproduction and evidence limits
+
+- Calliope `tests/test_music_schedule.py` (7 tests, including 2-operator TL
+  compaction and pan deduplication), `tools/pcm_owner_smoke.py`,
+  `tools/parts_limit_smoke.py --driver out/driver.bin` (NTSC) and
+  `tools/adapter_test.py` pass with zero faults/underruns.
+- Bonk2Gen stage `8:0` heavy continuous-action stress (3,000 frames, 165 SFX):
+  peak `PENDING` drops to `2` with `0` frames `>= 3` (`avg` 0.050 in Genesis
+  Plus GX, 0.045 in BlastEm, zero faults/underruns). Across the loop point
+  and FM-SFX burst (`f=2379..2415`), every 6-frame beat measures 5.81-6.16
+  frames (97-103 ms) instead of 3.47-8.06 frames (58-134 ms).
+- Bonk2Gen `tools/test_startup_audio.py` (peak `PENDING` 3-6, max queued 3),
+  `tools/test_pickup_audio.py`, `tools/test_life_audio.py` and
+  `tools/test_elevator_audio.py` all pass. These remain software-emulator
+  observations on selected scripts, not stock-hardware proofs.

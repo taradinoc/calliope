@@ -135,22 +135,27 @@ def prepare(streams, slots, terminals, synchronized=False, event_part=None, loop
         updated = [[t, bytes((0x3B, v[1])) if t in wrapped and v[0] in (0x10, 0x3B) else v, o]
                    for t, v, o in updated]
 
-        previous, compact = None, []
+        previous, previous_pan, compact = None, None, []
         entered_loop = False
         for when, operation, owner in sorted(updated + extra, key=lambda item: item[0]):
             if loop is not None and when >= starts[loop] and not entered_loop:
-                previous, entered_loop = None, True
+                previous, previous_pan, entered_loop = None, None, True
             if operation[0] in (0x10, 0x3B):
-                previous = None
+                previous, previous_pan = None, None
+            if operation[0] == 0x16 and unique_fm:
+                if previous_pan == operation[1]:
+                    continue
+                previous_pan = operation[1]
             if operation[0] == 0x37:
                 value, old = operation[1:], previous
                 previous = value
                 if old == value:
                     continue
                 changes = [i for i in range(4) if old and old[i] != value[i]]
-                if old and old[4] == value[4] and len(changes) == 1:
-                    operator = changes[0]
-                    operation = bytes((0x50 + operator, value[operator]))
+                if old and old[4] == value[4] and 1 <= len(changes) <= 2:
+                    for operator in changes:
+                        compact.append([when, bytes((0x50 + operator, value[operator])), owner])
+                    continue
             compact.append([when, operation, owner])
         prepared.append(compact)
 
