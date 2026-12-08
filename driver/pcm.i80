@@ -1,6 +1,6 @@
 ; ROM-backed DAC refill. The dual build mixes a second pass into unpublished FIFO bytes.
         IF MIX2
-PCM_LOOKAHEAD EQU 112 ; roughly one NTSC frame before starting another 64-byte refill
+PCM_LOOKAHEAD EQU 128 ; slightly over one NTSC frame before starting another 64-byte refill
         ELSE
 PCM_LOOKAHEAD EQU 192
         ENDIF
@@ -175,15 +175,9 @@ pcm_descriptor:
         OR (HL)
         JR Z,pcm_no_loop
         LD HL,PCMDESC+13
-        IF MIX2
-        PUSH IX
-        POP DE
-        INC DE
-        INC DE
-        INC DE
-        ELSE
-        LD DE,PCM0+3
-        ENDIF
+        DEC E
+        DEC E
+        DEC E
         LD BC,3
         LDIR
         LD HL,(PCMDESC+10)
@@ -191,10 +185,9 @@ pcm_descriptor:
         ADD HL,DE
         LD (IX+6),L
         LD (IX+7),H
-        LD A,(RPTR+2)
-        LD B,A
+        LD HL,RPTR+2
         LD A,(PCMDESC+12)
-        ADC A,B
+        ADC A,(HL)
         LD (IX+8),A
         RST $08
         LD HL,(PCMDESC+13)
@@ -203,10 +196,9 @@ pcm_descriptor:
         SBC HL,DE
         LD (IX+9),L
         LD (IX+10),H
-        LD A,(PCMDESC+12)
-        LD B,A
+        LD HL,PCMDESC+12
         LD A,(PCMDESC+15)
-        SBC A,B
+        SBC A,(HL)
         LD (IX+11),A
         JR pcm_armed
 pcm_no_loop:
@@ -492,18 +484,14 @@ pcm_remaining:
         OR (IX+10)
         OR (IX+9)
         JR Z,pcm_source_end
-        LD L,(IX+6)
-        LD H,(IX+7)
-        LD (IX+0),L
-        LD (IX+1),H
-        LD A,(IX+8)
-        LD (IX+2),A
-        LD L,(IX+9)
-        LD H,(IX+10)
-        LD (IX+3),L
-        LD (IX+4),H
-        LD A,(IX+11)
-        LD (IX+5),A
+        PUSH DE
+        PUSH IX
+        POP DE
+        LD HL,6
+        ADD HL,DE
+        LD BC,6
+        LDIR
+        POP DE
         LD A,1
         OR A
         RET

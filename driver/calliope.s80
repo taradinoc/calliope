@@ -87,24 +87,20 @@ ym_direct:
 ym_busy:
         RST $08
         LD A,($4000)
-        AND $80
-        JR NZ,ym_busy
+        ADD A,A
+        JR C,ym_busy
         DI
+        PUSH HL
+        LD HL,$4000
         LD A,C
         CP 3
-        JR NC,ym_port1
-        LD A,D
-        LD ($4000),A
-        LD A,E
-        LD ($4001),A
-        EI
-        POP AF
-        RET
-ym_port1:
-        LD A,D
-        LD ($4002),A
-        LD A,E
-        LD ($4003),A
+        JR C,ym_port0
+        LD L,2
+ym_port0:
+        LD (HL),D
+        INC L
+        LD (HL),E
+        POP HL
         EI
         POP AF
         RET
@@ -215,10 +211,7 @@ fetch:
         OR A
         JR Z,fetch_miss
 fetch_cached:
-        IF MIX2
-        RST $08
-        ENDIF
-        LD A,12
+        LD A,8
         LD HL,SEQVALID
         SUB (HL)
         DEC (HL)
@@ -237,14 +230,10 @@ fetch_cached:
 fetch_miss:
         PUSH BC
         PUSH DE
-        ; PCM refill uses IX for its source; keep the active SFX/voice cursor.
-        PUSH IX
-        CALL music_sync_audio
-        POP IX
 fetch_refill:
         LD HL,(SEQ)
         LD DE,SEQCACHE
-        LD BC,12
+        LD BC,8
 fetch_map:
         IF MIX2
         PUSH HL
@@ -266,7 +255,7 @@ fetch_map:
         DEC HL
         SET 7,H
         ENDIF
-; Poll and check DMA protection before each six-byte cartridge read group.
+; Poll and check DMA protection before copying eight cached sequence bytes.
 fetch_copy:
         RST $08
         LD A,(PROTECT)
@@ -278,10 +267,9 @@ fetch_copy:
         LDI
         LDI
         LDI
-        LD A,C
-        OR A
-        JR NZ,fetch_copy
-        LD A,12
+        LDI
+        LDI
+        LD A,8
         LD (SEQVALID),A
         POP DE
         POP BC
@@ -301,10 +289,9 @@ commands:
         ADD A,A
         ADD A,A
         ADD A,A
+        ADD A,$40
         LD L,A
-        LD H,0
-        LD DE,$1D40
-        ADD HL,DE
+        LD H,$1D
         LD DE,TEMP
         LD BC,8
         LDIR
@@ -420,21 +407,13 @@ start:
         INC (HL) ; even: tick reset and generation published
         LD HL,TEMP+4
         CALL relative
-        CALL read
-        CALL read
-        CALL read
+        LD HL,TEMP
+        CALL read3
         LD (COUNT),A
         CALL read
         LD (LOOPORD),A
         LD HL,ORDERS
-        CALL read
-        LD (HL),A
-        INC HL
-        CALL read
-        LD (HL),A
-        INC HL
-        CALL read
-        LD (HL),A
+        CALL read3
         CALL read
         LD (MUSICMASK),A
         CALL parts_load
@@ -450,6 +429,14 @@ start:
         XOR A
         LD (PENDING),A
         LD (PALACC),A
+        RET
+read3:
+        LD B,3
+read3_loop:
+        CALL read
+        LD (HL),A
+        INC HL
+        DJNZ read3_loop
         RET
 order_load:
         XOR A
@@ -468,14 +455,7 @@ order_load:
         ADC A,0
         LD (RPTR+2),A
         LD HL,TEMP+4
-        CALL read
-        LD (HL),A
-        INC HL
-        CALL read
-        LD (HL),A
-        INC HL
-        CALL read
-        LD (HL),A
+        CALL read3
         LD HL,TEMP+4
         CALL relative
         JP channels_load
@@ -543,6 +523,8 @@ decode_bound_patch:
 decode_normal:
         OR A
         JP Z,wait_op
+        CP $37
+        JP Z,level_op
         CP $10
         JP Z,patch_op
         CP $11
@@ -798,10 +780,10 @@ note_op:
         LD A,(CONTEXT)
         OR A
         JR NZ,note_ready
-        LD HL,DIRTY
-        LD E,C
-        LD D,0
-        ADD HL,DE
+        LD A,C
+        OR $30
+        LD L,A
+        LD H,$1F
         LD A,(HL)
         OR A
         JR Z,note_ready
@@ -831,10 +813,10 @@ pitch_op:
         LD A,(CONTEXT)
         OR A
         JR NZ,pitch_write
-        LD HL,DIRTY
-        LD E,C
-        LD D,0
-        ADD HL,DE
+        LD A,C
+        OR $30
+        LD L,A
+        LD H,$1F
         LD A,(HL)
         OR A
         JR NZ,decode_note_exit
@@ -931,23 +913,14 @@ fetch_block:
         LD (SEQVALID),A
         ADD A,B
         NEG
-        ADD A,12
+        ADD A,8
         LD D,H
         LD E,L
         LD L,A
         LD H,$19
         LD C,B
         LD B,0
-fetch_block_copy:
-        LDI
-        LD A,C
-        OR A
-        JR Z,fetch_block_advance
-        LDI
-        RST $08
-        LD A,C
-        OR A
-        JR NZ,fetch_block_copy
+        LDIR
 fetch_block_advance:
         EX DE,HL
         POP BC
@@ -973,7 +946,6 @@ fetch_block_slow:
         INC HL
         DJNZ fetch_block_slow
 fetch_block_return:
-        RST $30
         POP DE
         POP BC
         RET
@@ -1322,6 +1294,35 @@ pcm_off_op:
         CALL part_blocked
         CALL Z,pcm_cancel_music
         JP music_sync_begin
+music_sync_tl_pair:
+        LD HL,$4000
+        LD A,C
+        CP 3
+        JR C,music_sync_tl_port
+        SUB 3
+        LD L,2
+music_sync_tl_port:
+        ADD A,$40
+        BIT 7,D
+        JR Z,music_sync_tl_low
+        RES 7,D
+        ADD A,8
+music_sync_tl_low:
+        DI
+        LD (HL),A
+        INC L
+        LD (HL),D
+        EI
+        DEC L
+        ADD A,4
+        LD D,A
+        RST $08
+music_sync_tl_wait:
+        LD A,(HL)
+        ADD A,A
+        JR C,music_sync_tl_wait
+        DI
+        JP music_sync_port0
 code_end:
         IF $ > $1700
         ERROR "Code overlaps patch cache at 0x1700"
@@ -1654,12 +1655,13 @@ music_sync_prepare_direct:
         ; at $1EA3 is live. The next routine must end before silence_channel.
         BLOCK $1EA4-$
 mix_tick_budget:
-        ; A is the tick backlog after consuming this tick. Poll every three
-        ; mixed bytes when caught up, or four while another tick is waiting.
+        ; A is the tick backlog after consuming this tick. Poll every four
+        ; mixed bytes when caught up, or six while another tick is waiting.
         LD B,A
         CP 1
         SBC A,A
-        ADD A,4
+        ADD A,A
+        ADD A,6
         LD (mix_width+1),A
         RET
 mix_tick_budget_end:

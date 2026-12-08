@@ -5,13 +5,7 @@ mix_byte:
         ADD A,(HL)
         JR C,mix_upper
         SUB $80
-        JR NC,mix_store
-        XOR A
-        JR mix_store
-mix_upper:
-        ADD A,$80
-        JR NC,mix_store
-        LD A,255
+        JR C,mix_low
 mix_store:
         LD (DE),A
         INC E
@@ -21,4 +15,12 @@ mix_store:
         OR A
         JP Z,pcm_segment_done
         JP mix_copy
+mix_low:
+        XOR A
+        JR mix_store
+mix_upper:
+        ADD A,$80
+        JR NC,mix_store
+        LD A,255
+        JR mix_store
 mix_copy_end:

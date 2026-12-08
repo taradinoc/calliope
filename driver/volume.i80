@@ -15,15 +15,10 @@ patch_volume:
         RET NZ
         PUSH HL
         PUSH BC
+        DEC L
         LD A,L
-        DEC A
         AND 3
         LD B,A
-        ; Form the operator address before testing the physical-shadow page.
-        ; DEC must not replace the page comparison flags.
-        LD A,L
-        DEC A
-        LD L,A
         LD A,H
         CP $18
         LD A,L
@@ -64,12 +59,9 @@ psg_volume:
         RLCA
         RLCA
         AND 3
+        OR $58
         LD L,A
-        LD H,0
-        PUSH DE
-        LD DE,PSGVOL
-        ADD HL,DE
-        POP DE
+        LD H,$1F
         LD (HL),B
         LD A,(PSGATT)
         OR A
@@ -151,6 +143,27 @@ volume_psg_next:
         RET
 
 level_write:
+        LD A,(SYNCCAPTURE)
+        OR A
+        JR Z,level_write_slow
+        LD A,(FMATT)
+        OR A
+        JR NZ,level_write_slow
+        LD A,C
+        OR $10
+        LD D,(HL)
+        INC HL
+        LD E,(HL)
+        INC HL
+        CALL music_sync_enqueue
+        LD A,C
+        OR $10
+        LD D,(HL)
+        SET 7,D
+        INC HL
+        LD E,(HL)
+        JP music_sync_enqueue
+level_write_slow:
         LD A,C
         CP 3
         JR C,level_port
@@ -160,7 +173,6 @@ level_port:
         LD D,A
         LD B,4
 volume_operator:
-        RST $08
         LD E,(HL)
         INC HL
         CALL patch_volume

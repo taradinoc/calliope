@@ -107,9 +107,6 @@ music_sync_due:
         JR C,music_sync_low_pcm
         EX DE,HL
 music_sync_pop:
-        IF MIX2
-        RST $08
-        ENDIF
         ; With a synchronous refill and saved caller registers, RAM-only delivery
         ; may run on the producer stack. ROM reads retain their own DMA guard.
         INC L
@@ -131,11 +128,10 @@ music_sync_head_ready:
         LD (SYNCHEADLEFT),A
         LD HL,SYNCQCOUNT
         DEC (HL)
-        EI
         LD B,C
-        RES 7,C
-        RES 6,C
-        RES 5,C
+        LD A,C
+        AND $0F
+        LD C,A
 music_sync_selected:
         LD A,(SYNCOWNER)
         CP C
@@ -150,6 +146,8 @@ music_sync_owner_cached:
         JR NZ,music_sync_written
         BIT 7,B
         JR NZ,patch_commit
+        BIT 4,B
+        JP NZ,music_sync_tl_pair
         INC D
         JR Z,patch_commit
         DEC D

@@ -128,7 +128,6 @@ channels_selected:
         DEC (IX+0)
         JR NZ,channels_next
 channels_due:
-        RST $08
         PUSH BC
         PUSH DE
         LD A,IXL
@@ -153,6 +152,7 @@ channels_due:
         CP $10
         JR NZ,channels_primed
 channels_prime_patch:
+        CALL music_sync_audio
         CALL patch_op
         JR channels_decoded
 channels_decode:

@@ -17,7 +17,6 @@ music_blocked:
         RET
 music_single_check:
         PUSH HL
-        RST $08
         LD A,C
         OR $20
         LD L,A
@@ -28,6 +27,9 @@ music_single_check:
         LD A,C
         CP 8
         JR Z,music_high_mute
+        LD A,(MUTEMASK)
+        OR A
+        JR Z,music_blocked_done
         LD HL,mute_bits
         LD A,L
         ADD A,C

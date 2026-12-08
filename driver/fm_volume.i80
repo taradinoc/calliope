@@ -47,7 +47,6 @@ level_op:
         LD HL,TLTEMP
         LD B,5
         CALL fetch_block
-        RST $08
         LD A,(CONTEXT)
         OR A
         JR NZ,level_sfx
@@ -72,29 +71,26 @@ level_physical:
 level_sfx:
         LD HL,PATCH+4
 level_copy:
-        RST $30
         PUSH HL
         EX DE,HL
         LD HL,TLTEMP
         CALL level_store
         POP HL
-        RST $30
         CALL voice_blocked
         JR NZ,decode_level_exit
         LD A,(CONTEXT)
         OR A
         JR NZ,level_output
         PUSH HL
-        LD HL,DIRTY
-        LD E,C
-        LD D,0
-        ADD HL,DE
+        LD A,C
+        OR $30
+        LD L,A
+        LD H,$1F
         LD A,(HL)
         POP HL
         OR A
         JR NZ,decode_level_exit
 level_output:
-        RST $30
         CALL level_write
 decode_level_exit:
         JP decode
