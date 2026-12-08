@@ -1,5 +1,8 @@
 ; Resident pure-Z80 sequencer, accepting BGM1 revisions 12 and 13.
 ; Clock, queue flags and overlays: docs/z80-scheduling.md.
+        IFNDEF MIX2
+MIX2 EQU 0
+        ENDIF
 SHARED  EQU $1D00
 READY   EQU SHARED
 CMDW    EQU SHARED+1
@@ -318,8 +321,10 @@ commands:
         JP Z,parts_request
         CP 12
         JP Z,music_volume
+        IF MIX2=0
         CP 13
         JP Z,tempo_request
+        ENDIF
         LD A,2
         LD (FAULT),A
         RET
@@ -347,7 +352,9 @@ stop:
         CALL pcm_cancel_music
         XOR A
         LD (PLAYING),A
+        IF MIX2=0
         LD (TEMPOREQ),A
+        ENDIF
         CALL music_sync_reset
         JP silence
 pause_music:
@@ -1062,7 +1069,11 @@ music_yield:
         OR A
         RET NZ
         CALL pcm_buffered
+        IF MIX2
+        CP PCM_LOOKAHEAD ; reserve headroom for fetching both ROM banks
+        ELSE
         CP 64
+        ENDIF
         RET NC
 music_yield_fill:
         PUSH BC
@@ -1088,7 +1099,9 @@ music_yield_fill:
         INCLUDE "sfx_loop.i80"
         INCLUDE "part_note.i80"
         INCLUDE "timing.i80"
+        IF MIX2=0
         INCLUDE "tempo.i80"
+        ENDIF
         INCLUDE "noise.i80"
         INCLUDE "pair_keyoff.i80"
         INCLUDE "channels.i80"
@@ -1328,7 +1341,12 @@ pan_extension_end:
         BLOCK $1860-$
 control_extension_start:
         INCLUDE "clock_load.i80"
+        IF MIX2
+        INCLUDE "pcm_dual_end.i80"
+        INCLUDE "pcm_dual_tag.i80"
+        ELSE
         INCLUDE "tempo_rate.i80"
+        ENDIF
 ; Apply music gain to a TL value while the bulk writer uses DE as its cursor.
 patch_adjust:
         PUSH HL
@@ -1418,6 +1436,19 @@ cache_patches_cold:
         IF $ > $1980
         ERROR "Cold patch loader exceeds track overlay"
         ENDIF
+        IF MIX2
+        ; Tracks 10..15 are free in the ten-part profile, after cold patch setup.
+        IF $ < TRACKS+10*4
+        ERROR "PCM priority helper overlaps live track cursors"
+        ENDIF
+pcm_priority:
+        BIT 0,(IX+16)
+        LD A,(PCMMUSICPRI)
+        RET Z
+        LD A,(IX+13)
+        RET
+pcm_priority_end:
+        ENDIF
         BLOCK $1980-$
 tone_group_extension_start:
         INCLUDE "tone_group.i80"
@@ -1480,7 +1511,7 @@ level_single_done:
         ERROR "Transfer body exceeds queue tail"
         ENDIF
 ; Boot code is dead before parts_load initializes the logical state page.
-; This retains all sixteen parts and the full 256-byte PCM FIFO.
+; Both profiles retain the full 256-byte PCM FIFO.
         BLOCK $1B00-$
 init:
         LD SP,$2000
@@ -1489,7 +1520,9 @@ init:
         LD (PENDING),A
         LD (WAIT),A
         LD (PLAYING),A
+        IF MIX2=0
         LD (TEMPOREQ),A
+        ENDIF
         CALL music_sync_reset
         LD (PALACC),A
         DEC A
@@ -1498,8 +1531,12 @@ init:
 pcm_init:
         XOR A
         LD (DACON),A
+        IF MIX2
+        ; Both voice records and MIXMODE are zero in the loaded image.
+        ELSE
         LD (PCMSFX),A
         LD (PCM0+12),A
+        ENDIF
         LD (FILLBUSY),A
         LD (FILLRUN),A
         EXX
@@ -1554,6 +1591,13 @@ init_finish:
         JP main
         IF $ > $1C00
         ERROR "Boot overlay exceeds idle FIFO"
+        ENDIF
+        IF MIX2
+        BLOCK $1BA0-$
+        INCLUDE "pcm_dual_add.i80"
+        IF $ > PCM0
+        ERROR "Mixer overlaps voice state"
+        ENDIF
         ENDIF
         BLOCK $1D2C-$
 ; Shared fields end at byte 43; commands begin at byte 64.

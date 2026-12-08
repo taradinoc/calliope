@@ -1,0 +1,16 @@
+; Record the exclusive end within this block. A stop or steal can replace
+; the generation context while this token still has samples in the FIFO.
+pcm_record_tag:
+        BIT 0,(IX+16)
+        RET Z
+        LD A,IXL
+pcm_tag_slot:
+        OR 20
+        LD L,A
+        LD H,PCM0/256
+        LD A,E
+        DEC A
+        AND 63
+        INC A
+        LD (HL),A
+        JP pcm_record_token

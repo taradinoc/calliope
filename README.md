@@ -1,8 +1,9 @@
 # Calliope
 
 Calliope is a Genesis / Mega Drive sound driver, Furnace bank converter and
-desktop bank editor. It plays FM, PSG and one exclusive PCM channel, with music,
-prioritized effects, arrangements and external events.
+desktop bank editor. It plays FM, PSG and PCM music and prioritized effects.
+The default driver supports arrangements, external events and one PCM voice.
+The [two-voice Z80 build](docs/dual-pcm.md) mixes drums and effects.
 
 ## First build
 

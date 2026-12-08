@@ -1,8 +1,11 @@
-; One PCM source writes unsigned DAC bytes directly into the output FIFO.
-; Music notes yield to equal/higher-priority SFX; SFX win ties against music.
+; ROM-backed DAC refill. The dual build mixes a second pass into unpublished FIFO bytes.
 PCM_LOOKAHEAD EQU 192
 PCM_TIMER_A EQU 1016 ; 1152 YM clocks per DAC sample
+        IF MIX2
+PCM0 EQU $1BC0
+        ELSE
 PCM0 EQU $1EA0
+        ENDIF
 PCMSFX EQU $1EC0
 PCMEND EQU $1EC1
 PCMENDLEFT EQU $1EC2
@@ -15,6 +18,9 @@ FILLBUSY EQU $1F10 ; retained telemetry byte, always zero in this synchronous dr
 FILLRUN EQU $1F11
 ; IX state: ptr24, remaining24, loopPtr24, loopLength24, active, priority, token16.
 ; active 2 holds SFX ownership until its last queued sample has played.
+        IF MIX2
+        INCLUDE "pcm_dual_owner.i80"
+        ELSE
 pcm_stop:
         LD IX,PCM0
 pcm_cancel:
@@ -113,6 +119,7 @@ pcm_handoff_cut:
         JR pcm_descriptor_restart
 pcm_start_prime:
         CALL pcm_prime
+        ENDIF
 pcm_descriptor_restart:
         ; Descriptors are bounded ROM blocks. Map once and copy four bytes
         ; between DAC/DMA checks; a protected transfer restarts after yielding.
@@ -142,7 +149,12 @@ pcm_descriptor:
         LD HL,PCMDESC+4
         CALL relative
         LD HL,RPTR
+        IF MIX2
+        PUSH IX
+        POP DE
+        ELSE
         LD DE,PCM0
+        ENDIF
         LD BC,3
         LDIR
         RST $08
@@ -159,7 +171,15 @@ pcm_descriptor:
         OR (HL)
         JR Z,pcm_no_loop
         LD HL,PCMDESC+13
+        IF MIX2
+        PUSH IX
+        POP DE
+        INC DE
+        INC DE
+        INC DE
+        ELSE
         LD DE,PCM0+3
+        ENDIF
         LD BC,3
         LDIR
         LD HL,(PCMDESC+10)
@@ -187,15 +207,29 @@ pcm_descriptor:
         JR pcm_armed
 pcm_no_loop:
         XOR A
+        IF MIX2
+        LD (IX+9),A
+        LD (IX+10),A
+        LD (IX+11),A
+        ELSE
         LD HL,PCM0+9
         LD (HL),A
         INC L
         LD (HL),A
         INC L
         LD (HL),A
+        ENDIF
+        IF MIX2
+pcm_armed:
+        POP AF
+        LD (IX+16),A
+        LD A,IXL
+        LD (NEWEST),A
+        ELSE
 pcm_armed:
         POP AF
         LD (PCMSFX),A
+        ENDIF
         LD (IX+12),1
         RET
 ; Main/priming/frontier preparation gets at most two chunks. Ordinary
@@ -213,28 +247,47 @@ pcm_buffered:
 ; $1F39). Ordinary yield turns call pcm_work once.
 pcm_work:
         RST $08
+        IF MIX2=0
         CALL pcm_check_end
+        ENDIF
         CALL pcm_buffered
         CP PCM_LOOKAHEAD
         RET NC
         LD A,(PROTECT)
         OR A
         RET NZ
+        IF MIX2
+        CALL pcm_read_c
+        LD (MIXREAD),A
+        CALL pcm_check_end
+        INCLUDE "pcm_dual_fill.i80"
+        ELSE
         LD IX,PCM0
+        ENDIF
 ; Refill on the main stack. No suspended coroutine may retain foreign ROM
 ; cursors across a queued patch; music_yield still rejects recursive refills.
 pcm_fill:
+        IF MIX2
+        LD B,64
+        ENDIF
         LD A,1
         LD (FILLRUN),A
         CALL pcm_fill_body
         XOR A
         LD (FILLRUN),A
+        IF MIX2
+        LD (MIXMODE),A
+        ENDIF
         SCF ; one chunk committed; later service turns retain the same target
         RET
 pcm_fill_body:
         LD A,IYH
         LD E,A
+        IF MIX2
+        LD A,B
+        ELSE
         LD A,64
+        ENDIF
         LD ($1E9B),A
 pcm_segment:
         LD D,$1C
@@ -278,6 +331,24 @@ pcm_segment_fifo_ready:
         RST $08
         LD A,C
         LD ($1E9C),A
+        IF MIX2
+        ; Map the bounded run directly. Each copy loop checks PROTECT before
+        ; the first ROM read, and queued patch delivery restores the latch.
+        LD A,(IX+1)
+        RLCA
+        LD A,(IX+2)
+        RLA
+        CALL restore_patch_bank
+        LD L,(IX+0)
+        LD H,(IX+1)
+        SET 7,H
+        LD A,($1E9C)
+        LD C,A
+        LD B,0
+        LD A,(MIXMODE)
+        CP 2
+        JP Z,mix_copy
+        ELSE
         LD L,(IX+0)
         LD H,(IX+1)
         LD (RPTR),HL
@@ -292,10 +363,13 @@ pcm_segment_fifo_ready:
         DEC A
         LD C,A
         LD B,0
+        ENDIF
 pcm_copy:
+        IF MIX2=0
         ; The consumer only needs the high IY byte. OUTW is published at
         ; segment completion (or suspension) before main can use it.
         LD IYH,E
+        ENDIF
         RST $08
         LD A,(PROTECT)
         OR A
@@ -321,6 +395,9 @@ pcm_tail:
         LDI
         JR pcm_copy
 pcm_segment_done:
+        IF MIX2
+        CALL pcm_record_tag
+        ENDIF
         CALL pcm_publish
         LD A,($1E9C)
         LD C,A
@@ -350,6 +427,16 @@ pcm_segment_count:
         JP NZ,pcm_segment
         JR pcm_publish
 pcm_zeros:
+        IF MIX2
+        LD A,(MIXMODE)
+        CP 2
+        JR NZ,pcm_zero_fill
+        LD A,($1E9B)
+        ADD A,E
+        LD E,A
+        JR pcm_publish
+pcm_zero_fill:
+        ENDIF
         LD A,($1E9B)
         EX DE,HL
         LD D,$80
@@ -365,8 +452,10 @@ pcm_zero_quad:
         LD (HL),D
         INC L
         LD B,A
+        IF MIX2=0
         LD A,L
         LD IYH,A
+        ENDIF
         RST $08
         LD A,B
         JR pcm_zero_quad
@@ -381,6 +470,11 @@ pcm_zero_one:
 pcm_zero_done:
         LD E,L
 pcm_publish:
+        IF MIX2
+        LD A,(MIXMODE)
+        DEC A
+        RET Z
+        ENDIF
         LD A,E
         LD (OUTW),A
         LD IYH,A
@@ -412,14 +506,24 @@ pcm_remaining:
 pcm_source_end:
         LD (IX+12),2
         LD A,E
+        IF MIX2
+        LD (IX+17),A
+        ELSE
         LD (PCMEND),A
+        ENDIF
         CALL pcm_read_c
         LD B,A
         LD A,E
         SUB B
+        IF MIX2
+        LD (IX+18),A
+        XOR A
+        ELSE
         LD (PCMENDLEFT),A
         XOR A
+        ENDIF
         RET
+        IF MIX2=0
 pcm_check_end:
         LD A,(PCM0+12)
         CP 2
@@ -441,6 +545,30 @@ pcm_end_played:
         LD (PCM0+12),A
         LD (PCMSFX),A
         RET
+        ENDIF
+        IF MIX2
+pcm_record_token:
+        SET 3,L
+        LD A,(IX+15)
+        LD (HL),A
+        RES 2,L
+        LD A,(IX+14)
+        LD (HL),A
+        RET
+mix_copy:
+        ; Only mixed bytes may become visible during a protected ROM wait.
+        LD IYH,E
+        CALL pcm_rom_guard
+        LD A,C
+        SUB 6
+        LD B,6
+        JR NC,mix_group
+        LD B,C
+        XOR A
+mix_group:
+        LD C,A
+        JP mix_byte
+        ENDIF
 ; ROM reads yield during DMA; already published FIFO bytes remain playable.
 pcm_rom_guard:
         RST $08

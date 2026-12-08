@@ -45,6 +45,7 @@ def main(project=None, manifest_path=None):
         dest="hybrid",
         help="override header/Makefile: Z80 sequencing, 6.66 kHz PCM",
     )
+    p.add_argument("--pcm-voices", type=int, choices=(1, 2))
     pcm = p.add_mutually_exclusive_group()
     pcm.add_argument(
         "--host-pcm",
@@ -79,6 +80,8 @@ def main(project=None, manifest_path=None):
     ]
     if a.hybrid is not None:
         make_args.append("CALLIOPE_HYBRID=" + str(a.hybrid))
+    if a.pcm_voices is not None:
+        make_args.append("CALLIOPE_PCM_VOICES=" + str(a.pcm_voices))
     if a.host_pcm is not None:
         make_args.append("CALLIOPE_HOST_PCM=" + str(a.host_pcm))
     if a.config_header:

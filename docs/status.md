@@ -7,8 +7,8 @@ implemented. See authoring and API documentation for supported effects and limit
 
 ## Playback acceptance
 
-- PCM is one exclusive source, not a mixer. Accepted SFX replace music PCM;
-  suppressed drum triggers and interrupted samples do not resume.
+- The default driver has one PCM voice. An opt-in pure Z80 build mixes two ROM
+  sources. See the [game measurements and restrictions](dual-pcm.md).
 - Strict DAC drift/jitter acceptance remains open. Zero underruns alone does
   not establish sample-accurate scheduling or hitch-free playback.
 - Pure Z80 PAL full-song DMA/SFX stress previously reached 21325 ticks against

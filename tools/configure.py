@@ -22,7 +22,7 @@ def write(path, text):
         path.write_bytes(raw)
 
 
-def resolve(sgdk, header, hybrid=None, host_pcm=None):
+def resolve(sgdk, header, hybrid=None, host_pcm=None, pcm_voices=None):
     header = Path(header).resolve()
     if not header.is_file():
         raise ValueError("configuration header not found: " + str(header))
@@ -41,9 +41,12 @@ def resolve(sgdk, header, hybrid=None, host_pcm=None):
         command.append("-DCALLIOPE_HYBRID=" + str(hybrid))
     if host_pcm is not None:
         command.append("-DCALLIOPE_HOST_PCM=" + str(host_pcm))
+    if pcm_voices is not None:
+        command.append("-DCALLIOPE_PCM_VOICES=" + str(pcm_voices))
     command.append("-")
     source = '#include "' + header.as_posix() + '"\n#include "calliope_config.h"\n'
     source += "#if CALLIOPE_HYBRID\nCLP_HYBRID 1\n#else\nCLP_HYBRID 0\n#endif\n#if CALLIOPE_HOST_PCM\nCLP_HOST_PCM 1\n#else\nCLP_HOST_PCM 0\n#endif\nCLP_TIMER CALLIOPE_PCM_TIMER_A\n"
+    source += "CLP_VOICES CALLIOPE_PCM_VOICES\n"
     with tempfile.TemporaryDirectory(prefix="calliope-includes-") as temporary:
         dependencies = Path(temporary) / "headers.d"
         command[1:1] = ["-MD", "-MF", str(dependencies)]
@@ -59,11 +62,14 @@ def resolve(sgdk, header, hybrid=None, host_pcm=None):
     if result.returncode:
         raise ValueError("invalid Calliope configuration:\n" + result.stderr.strip())
     fields = dict(
-        re.findall(r"^CLP_(HYBRID|HOST_PCM|TIMER) (\d+)\s*$", result.stdout, re.M)
+        re.findall(r"^CLP_(HYBRID|HOST_PCM|TIMER|VOICES) (\d+)\s*$", result.stdout, re.M)
     )
-    if len(fields) != 3:
+    if len(fields) != 4:
         raise ValueError("configuration preprocessor returned incomplete settings")
     h, p, t = (int(fields[k]) for k in ("HYBRID", "HOST_PCM", "TIMER"))
+    voices = int(fields["VOICES"])
+    if pcm_voices is not None and voices != pcm_voices:
+        raise ValueError("header overrides CALLIOPE_PCM_VOICES")
     if hybrid is not None and h != hybrid:
         raise ValueError(
             "header overrides CALLIOPE_HYBRID; use a guarded #ifndef default"
@@ -74,17 +80,21 @@ def resolve(sgdk, header, hybrid=None, host_pcm=None):
         )
     if t != (1020 if h else 1016):
         raise ValueError("PCM timer must follow CALLIOPE_HYBRID")
+    driver = "dual.s80" if voices == 2 else "calliope.s80"
+    if h:
+        driver = "hybrid.s80" if p else "hybrid_rom.s80"
     return {
         "hybrid": bool(h),
         "host_pcm": bool(p),
         "pcm_timer": t,
+        "pcm_voices": voices,
         "config_header": str(header),
-        "driver": "hybrid.s80" if p else ("hybrid_rom.s80" if h else "calliope.s80"),
+        "driver": driver,
     }
 
 
-def prepare(sgdk, header, out, driver_asm, hybrid=None, host_pcm=None, make_writer=write):
-    config = resolve(sgdk, header, hybrid, host_pcm)
+def prepare(sgdk, header, out, driver_asm, hybrid=None, host_pcm=None, make_writer=write, pcm_voices=None):
+    config = resolve(sgdk, header, hybrid, host_pcm, pcm_voices)
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     assembler = sgdk_tool(sgdk, "sjasm")
@@ -160,7 +170,7 @@ def prepare(sgdk, header, out, driver_asm, hybrid=None, host_pcm=None, make_writ
         raise ValueError("missing driver code bound")
     extension = 0
     if not config["hybrid"]:
-        for begin, end in (
+        ranges = [
             ("extension_start", "extension_end"),
             ("control_extension_start", "control_extension_end"),
             ("read_extension_start", "read_extension_end"),
@@ -171,7 +181,10 @@ def prepare(sgdk, header, out, driver_asm, hybrid=None, host_pcm=None, make_writ
             ("silence_extension_start", "silence_extension_end"),
             ("level_extension_start", "level_extension_end"),
             ("pan_restore_start", "pan_restore_end"),
-        ):
+        ]
+        if config["pcm_voices"] == 2:
+            ranges.extend([("mix_byte", "mix_copy_end"), ("pcm_priority", "pcm_priority_end")])
+        for begin, end in ranges:
             first = re.search(r"\b([0-9A-Fa-f]{4})\s+" + begin + ":", text)
             last = re.search(r"\b([0-9A-Fa-f]{4})\s+" + end + ":", text)
             if not first or not last:
@@ -202,6 +215,7 @@ def prepare(sgdk, header, out, driver_asm, hybrid=None, host_pcm=None, make_writ
     for name, value in (
         ("CALLIOPE_HYBRID", int(config["hybrid"])),
         ("CALLIOPE_HOST_PCM", int(config["host_pcm"])),
+        ("CALLIOPE_PCM_VOICES", config["pcm_voices"]),
     ):
         generated += [
             "#ifdef " + name,
@@ -219,6 +233,8 @@ def prepare(sgdk, header, out, driver_asm, hybrid=None, host_pcm=None, make_writ
     # identical outputs retain timestamps and avoid an include-remake loop.
     make = [
         "# Generated; mode comes from the input header and Makefile overrides.",
+        "override CALLIOPE_CONVERT_PCM_VOICES := " + str(config["pcm_voices"]),
+        "CALLIOPE_RESOLVED_PCM_VOICES := " + str(config["pcm_voices"]),
         "override CALLIOPE_PCM_TIMER := " + str(config["pcm_timer"]),
         "CALLIOPE_RESOLVED_HYBRID := " + str(int(config["hybrid"])),
         "CALLIOPE_RESOLVED_HOST_PCM := " + str(int(config["host_pcm"])),
@@ -243,6 +259,7 @@ def main():
         type=Path,
         help="generate consumer adapter, bus and protected SGDK DMA translation units",
     )
+    p.add_argument("--pcm-voices", type=int, choices=(1, 2))
     p.add_argument("--driver-asm", type=Path)
     p.add_argument("--hybrid", type=int, choices=(0, 1))
     p.add_argument("--host-pcm", type=int, choices=(0, 1))
@@ -257,6 +274,7 @@ def main():
             a.hybrid,
             a.host_pcm,
             make_writer=pending_make.__setitem__,
+            pcm_voices=a.pcm_voices,
         )
     except (ValueError, OSError) as e:
         p.exit(1, str(e) + "\n")
@@ -265,7 +283,7 @@ def main():
         from consumer import prepare_bank
 
         try:
-            prepare_bank(a.bank, a.output_dir, a.region, config["hybrid"], a.symbol)
+            prepare_bank(a.bank, a.output_dir, a.region, config["hybrid"], a.symbol, config["pcm_voices"])
         except (ValueError, OSError) as e:
             p.exit(1, str(e) + "\n")
         config["region"] = a.region

@@ -48,7 +48,7 @@ def atomic(path, data):
             os.unlink(tmp)
 
 
-def compile_cached(manifest, region, cache_dir=None, mode=None):
+def compile_cached(manifest, region, cache_dir=None, mode=None, pcm_voices=1):
     """One immutable cache record per content key; publish only complete results."""
     manifest = Path(manifest).resolve()
     m = load_manifest(manifest)
@@ -63,9 +63,11 @@ def compile_cached(manifest, region, cache_dir=None, mode=None):
         str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(inputs)
     }
     timer = (1020 if mode == "hybrid" else 1016) if mode is not None else TIMER_A
+    if pcm_voices not in (1, 2) or (pcm_voices == 2 and timer != 1016):
+        raise FormatError("Two PCM voices require the pure-Z80 timer (1016)")
     key = hashlib.sha256(
         json.dumps(
-            {"inputs": hashes, "region": region, "pcm_timer": timer}, sort_keys=True
+            {"inputs": hashes, "region": region, "pcm_timer": timer, "pcm_voices": pcm_voices}, sort_keys=True
         ).encode()
     ).hexdigest()
     cache = Path(cache_dir) / f"{key}.json" if cache_dir is not None else None
@@ -82,6 +84,14 @@ def compile_cached(manifest, region, cache_dir=None, mode=None):
         except (OSError, ValueError, KeyError, TypeError):
             pass  # A damaged cache is expendable; the source remains authoritative.
     data, report, header = compile_bank(manifest, region, pcm_timer=timer)
+    if pcm_voices == 2:
+        directory = int.from_bytes(data[10:13], "little")
+        for offset in range(directory, directory + data[6] * 24, 24):
+            count = data[offset + 11] & 31
+            if count > 10:
+                song = int.from_bytes(data[offset:offset + 2], "little")
+                raise FormatError(f"Song {song} uses {count} parts. Two-voice PCM supports 10.")
+        report = dict(report, runtime_profile="channel-patterns-dual-pcm")
     if not set(report["dependencies"]).issubset(hashes):
         raise FormatError("converter dependency discovery changed; update cache inputs")
     if any(
@@ -126,6 +136,8 @@ def main():
     c.add_argument("--region", choices=("ntsc", "pal"), default="ntsc")
     c.add_argument("--cache-dir", type=Path)
     c.add_argument("--ids-header", type=Path)
+    c.add_argument("--pcm-voices", type=int, choices=(1, 2),
+                   default=os.environ.get("CALLIOPE_CONVERT_PCM_VOICES", "1"))
     c.add_argument("--mode", choices=("z80", "hybrid"), default=None)
     h = sub.add_parser("ids")
     h.add_argument("manifest", type=Path)
@@ -199,7 +211,7 @@ def main():
                 "output would overwrite the input manifest; use a separate output basename or directory"
             )
         data, report, header, hit = compile_cached(
-            a.manifest, a.region, a.cache_dir, a.mode
+            a.manifest, a.region, a.cache_dir, a.mode, a.pcm_voices
         )
         if a.ids_header is not None and a.ids_header.read_text() != header:
             raise FormatError(

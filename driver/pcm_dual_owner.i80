@@ -1,0 +1,102 @@
+; Two PCM contexts, 32 bytes apart so IX can switch voices with bit 5.
+; Offsets 0..15 match the original cursor. +16 is the SFX flag, +17/+18
+; track the last queued byte and remaining drain distance.
+PCM1 EQU $1BE0
+MIXMODE EQU $1EA0 ; 0 solo, 1 first pass (private), 2 add and publish
+MIXREAD EQU $1EA3 ; consumer snapshot before generating each 64-byte block
+NEWEST EQU $1EA2 ; IXL of most recently started voice
+pcm_stop:
+        LD IX,PCM0
+        CALL pcm_cancel
+        LD IX,PCM1
+pcm_cancel:
+        LD (IX+12),0
+        RET
+pcm_cancel_music:
+        LD IX,PCM0
+        CALL pcm_cancel_if_music
+        LD IX,PCM1
+pcm_cancel_if_music:
+        BIT 0,(IX+16)
+        RET NZ
+        JR pcm_cancel
+pcm_stop_token:
+        LD IX,PCM0
+        CALL pcm_match_token
+        LD IX,PCM1
+pcm_match_token:
+        BIT 0,(IX+16)
+        RET Z
+        LD HL,(TEMP+4)
+        LD A,L
+        CP (IX+14)
+        RET NZ
+        LD A,H
+        CP (IX+15)
+        JR Z,pcm_cancel
+        RET
+pcm_music:
+        XOR A
+        JR pcm_select
+pcm_sfx:
+        LD A,1
+pcm_select:
+        PUSH AF
+        CALL pcm_prime
+        CALL pcm_check_end
+        POP AF
+        LD C,A
+        OR A
+        JR NZ,pcm_find_free
+pcm_music_lane:
+        LD IX,PCM0
+        BIT 0,(IX+16)
+        JR Z,pcm_selected
+pcm_find_free:
+        LD IX,PCM0
+        LD A,(IX+12)
+        OR A
+        JR Z,pcm_selected
+        CALL pcm_priority
+        LD B,A
+        LD IX,PCM1
+        LD A,(IX+12)
+        OR A
+        JR Z,pcm_selected
+        CALL pcm_priority
+        CP B
+        JR C,pcm_victim
+        JR NZ,pcm_first
+        ; On ties evict music first, otherwise the older effect.
+        BIT 0,(IX+16)
+        JR Z,pcm_victim
+        LD A,(PCM0+16)
+        OR A
+        JR Z,pcm_first
+        LD A,(NEWEST)
+        CP PCM0 & 255
+        JR Z,pcm_victim
+pcm_first:
+        LD IX,PCM0
+pcm_victim:
+        CALL pcm_priority
+        LD B,A
+        LD A,C
+        OR A
+        LD A,(PCMMUSICPRI)
+        JR Z,pcm_compare
+        LD A,(TEMP+7)
+pcm_compare:
+        CP B
+        RET C
+        JR NZ,pcm_selected
+        BIT 0,(IX+16)
+        RET NZ
+pcm_selected:
+        LD A,C
+        PUSH AF
+        OR A
+        JR NZ,pcm_descriptor_restart
+        LD A,IXL
+        LD (pcm_music_lane+2),A
+        JR pcm_descriptor_restart

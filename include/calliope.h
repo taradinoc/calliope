@@ -29,14 +29,15 @@ typedef enum
 } ClpBoundary;
 /* BAR follows the Furnace major highlight. EFFECT waits for EExx, matching xx
    (0..255), at its authored row, independent of notification advance. */
-/* Pending part controls use latest-request-wins semantics. */
+/* Pending part controls use latest-request-wins semantics. The two-voice PCM
+   build accepts CLP_IMMEDIATE only. */
 bool clp_setParts(u16 mask, ClpBoundary boundary, u16 effectValue);
 bool clp_selectArrangement(u8 arrangement, ClpBoundary boundary, u16 effectValue);
 /* 8.8 multiplier, applied to authored tempo; SFX timing is independent.
    Effective tick rate rounds to 0.2 Hz. Latest tempo request wins, independently
    of part requests. Immediate applies while paused; deferred waits for resume.
    Stop cancels pending tempo. New song starts reset to normal. Hybrid applies
-   at its preparation frontier. False means invalid or not queued. */
+   at its preparation frontier. The two-voice PCM build returns false. */
 #define CLP_TEMPO_MIN 128
 #define CLP_TEMPO_NORMAL 256
 #define CLP_TEMPO_MAX 512
@@ -50,7 +51,8 @@ bool clp_stopMusic(void);
 bool clp_mutePhysical(u16 mask);
 /* Full scale: FM 127, PSG 15. Changes held music without restarting envelopes. */
 bool clp_setMusicVolume(u8 fm, u8 psg);
-/* PCM only. Default 0: all SFX can interrupt music. SFX win ties with music;
+/* PCM only. A free voice can play at any priority. The default music priority
+   is zero. When all voices are busy, SFX win ties with music and
    music replaces a playing SFX only when its priority is strictly greater.
    Used when PCM requests are processed; persists across songs, resets on init.
    Returns false before initialization. Buffered audio is already committed. */
@@ -58,7 +60,8 @@ bool clp_setMusicPcmPriority(u8 priority);
 bool clp_pauseMusic(void);
 bool clp_resumeMusic(void);
 bool clp_stopSfx(u16 token);
-/* True while this SFX token owns a sequencer or PCM source. Pending commands
+/* True while this SFX token owns a sequencer or PCM source, including queued
+   tails in the two-voice PCM build. Pending commands
    conservatively report busy so a queued start cannot look finished. Hybrid
    queries its preparation frontier; subsequent starts are ordered after that
    prepared audio, including the final SFX page. False before initialization. */

@@ -2,7 +2,9 @@
 #include <stdio.h>
 #include <string.h>
 #include "genesis.h"
-static vu8 mailbox[384], sfxState[64], pcmState[33];
+static vu8 mailbox[384], sfxState[64], pcmState[64];
+#define CALLIOPE_PCM_READER mailbox[372]
+#define CALLIOPE_PCM_WRITER mailbox[373]
 #define CALLIOPE_SFX_STATE sfxState
 #define CALLIOPE_PCM_STATE pcmState
 #define CALLIOPE_MAILBOX mailbox
@@ -27,7 +29,9 @@ static void event(u8 counter,u16 gen,u16 id) {
     mailbox[p+8]=0xef; mailbox[p+9]=0xcd; mailbox[p+10]=0xab; mailbox[p+11]=0x89;
 }
 #include "effect_index_test.h"
+#if CALLIOPE_PCM_VOICES == 1
 #include "tempo_test.h"
+#endif
 #include "start_generation_test.h"
 #include "music_state_test.h"
 int main(void) {
@@ -100,7 +104,11 @@ int main(void) {
         assert(!clp_setPartGroups(0,1) && partGroups[0]==2);
         mailbox[1]=mailbox[2]=0;
         assert(clp_setParts(3,CLP_IMMEDIATE,0) && mailbox[65]==CLP_IMMEDIATE);
+#if CALLIOPE_PCM_VOICES == 1
         assert(clp_setParts(3,CLP_NEXT_BAR,0) && mailbox[73]==CLP_NEXT_BAR);
+#else
+        assert(!clp_setParts(3,CLP_NEXT_BAR,0));
+#endif
         assert(!clp_setParts(3,(ClpBoundary)3,0));
         assert(!clp_setParts(3,(ClpBoundary)2,0) && !clp_setParts(3,(ClpBoundary)4,0));
     }
@@ -131,10 +139,24 @@ int main(void) {
         sfxState[p]=0;assert(!clp_sfxActive(0x4001));
     }
     mailbox[1]=1;assert(clp_sfxActive(0x4001));mailbox[2]=1;
+#if CALLIOPE_PCM_VOICES == 2
+    pcmState[32+12]=2;pcmState[32+16]=1;pcmState[32+14]=1;pcmState[32+15]=0x40;
+    assert(clp_sfxActive(0x4001));pcmState[32+12]=0;
+    pcmState[20]=13;pcmState[24]=1;pcmState[28]=0x40;
+    CALLIOPE_PCM_READER=245;CALLIOPE_PCM_WRITER=64;
+    assert(clp_sfxActive(0x4001) && !clp_sfxActive(0x4002));
+    CALLIOPE_PCM_READER=13;assert(!clp_sfxActive(0x4001));
+#else
     pcmState[32]=1;pcmState[12]=2;pcmState[14]=1;pcmState[15]=0x40;
     assert(clp_sfxActive(0x4001));pcmState[32]=0;assert(!clp_sfxActive(0x4001));
+#endif
     owned=true;before=releases;assert(!clp_sfxActive(0x4001) && owned && releases==before);owned=false;
+#if CALLIOPE_PCM_VOICES == 2
+    assert(!clp_setTempoScale(256,CLP_IMMEDIATE,0));
+    assert(!clp_setParts(1,CLP_NEXT_BAR,0));
+#else
     tempo_api_tests();
+#endif
     start_generation_tests();
     music_state_tests();
     effect_index_tests();

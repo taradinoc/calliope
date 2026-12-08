@@ -90,6 +90,19 @@ class Portability(unittest.TestCase):
             finalize(rom, symbols, config, 'custom_bank')
         self.assertEqual(rom.read_bytes(), broken)
 
+    def test_pcm_voice_profile_and_cached_part_limit(self):
+        from clpconvert import compile_cached
+        manifest = self.root / "bank.json"
+        manifest.write_text('{"version":1,"songs":[],"sfx":[]}')
+        bank = bytearray(56)
+        bank[6], bank[10], bank[32], bank[43] = 1, 32, 9, 11
+        with patch("clpconvert.compile_bank", return_value=(bytes(bank), {"dependencies": []}, "")):
+            compile_cached(manifest, "ntsc", self.root / "cache", "z80", 1)
+            with self.assertRaisesRegex(ValueError, "Song 9 uses 11 parts"):
+                compile_cached(manifest, "ntsc", self.root / "cache", "z80", 2)
+            with self.assertRaisesRegex(ValueError, "pure-Z80"):
+                compile_cached(manifest, "ntsc", self.root / "cache", "hybrid", 2)
+
     def test_preparation_cannot_overwrite_manifest(self):
         manifest = self.root / 'bank.json'
         original = '{"version":1,"songs":[],"sfx":[]}'

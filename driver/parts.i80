@@ -115,6 +115,14 @@ voice_blocked:
 parts_request:
         LD HL,(TEMP+4)
         LD (SWMASK),HL
+        IF MIX2
+        JR parts_apply
+part_boundary:
+        CALL fetch
+        CALL fetch
+        CALL fetch
+        JP decode
+        ELSE
         LD HL,(TEMP+6)
         LD (SWMARK),HL
         LD A,(TEMP+1)
@@ -147,6 +155,7 @@ parts_due:
         ; The boundary AND above already cleared carry; BIT/loads preserve it.
         SBC HL,DE
         RET NZ
+        ENDIF
 parts_apply:
         XOR A
         LD (SWREQ),A

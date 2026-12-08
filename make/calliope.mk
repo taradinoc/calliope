@@ -28,6 +28,9 @@ endif
 ifneq ($(origin CALLIOPE_HYBRID),undefined)
 CLP_CONFIG_ARGS += --hybrid $(CALLIOPE_HYBRID)
 endif
+ifneq ($(origin CALLIOPE_PCM_VOICES),undefined)
+CLP_CONFIG_ARGS += --pcm-voices $(CALLIOPE_PCM_VOICES)
+endif
 ifneq ($(origin CALLIOPE_HOST_PCM),undefined)
 CLP_CONFIG_ARGS += --host-pcm $(CALLIOPE_HOST_PCM)
 endif
@@ -77,7 +80,7 @@ AFLAGS += $(CLP_FLAGS)
 else
 EXTRA_FLAGS += $(CLP_FLAGS)
 endif
-export CALLIOPE_HOME CALLIOPE_PYTHON CALLIOPE_PCM_TIMER
+export CALLIOPE_HOME CALLIOPE_PYTHON CALLIOPE_PCM_TIMER CALLIOPE_CONVERT_PCM_VOICES
 # C and assembly objects, plus rescomp, must be rebuilt after a mode switch.
 CLP_RESOURCE_OBJS := $(addprefix $(CLP_OUT)/,$(RES_RES:.res=.o))
 $(filter-out $(CLP_RESOURCE_OBJS),$(OBJS)) $(RES_RS): $(CLP_CONFIG_H)

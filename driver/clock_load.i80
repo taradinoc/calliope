@@ -9,10 +9,12 @@ clock_load:
         XOR A
         LD (MUSICACC),A
         LD (MUSICACC+1),A
+        IF MIX2=0
         LD (TEMPOREQ),A
         LD HL,256
         LD (TEMPOSCALE),HL
         CALL tempo_rate
+        ENDIF
         CALL steal_order_load
         POP AF
         RET

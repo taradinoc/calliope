@@ -1,0 +1,24 @@
+pcm_check_end:
+        LD IX,PCM0
+        CALL pcm_check_voice
+        LD IX,PCM1
+pcm_check_voice:
+        LD A,(IX+12)
+        CP 2
+        RET NZ
+        CALL pcm_read_c
+        LD B,A
+        LD A,(IX+17)
+        SUB B
+        JR Z,pcm_end_played
+        LD B,A
+        LD A,(IX+18)
+        CP B
+        JR C,pcm_end_played
+        LD A,B
+        LD (IX+18),A
+        RET
+pcm_end_played:
+        XOR A
+        LD (IX+12),A
+        RET

@@ -106,7 +106,7 @@ u16 clp_start(u16 song)
         {
             u32 meta = le24(bankData + offset + 8);
             u8 count = bankData[offset + 11] & 31, arrangements = bankData[offset + 12], initial = bankData[offset + 13];
-            if (!count || count > 16 || arrangements > 16 || (count && (!arrangements || initial >= arrangements || meta + (u32)count * 4 + (u32)arrangements * 2 > bankSize)))
+            if (!count || count > (CALLIOPE_PCM_VOICES == 2 ? 10 : 16) || arrangements > 16 || (count && (!arrangements || initial >= arrangements || meta + (u32)count * 4 + (u32)arrangements * 2 > bankSize)))
                 return 0;
             if (!send(1, generation, offset))
                 return 0;
@@ -126,6 +126,9 @@ u16 clp_start(u16 song)
 bool clp_setParts(u16 mask, ClpBoundary boundary, u16 effectValue)
 {
     u16 used = 0, effective = 0, i;
+#if CALLIOPE_PCM_VOICES == 2
+    if (boundary != CLP_IMMEDIATE) return FALSE;
+#endif
     if (!partCount || ((u32)mask >> partCount) ||
         (boundary != CLP_IMMEDIATE && boundary != CLP_NEXT_BAR && boundary != CLP_NEXT_EFFECT) ||
         (boundary == CLP_NEXT_EFFECT && effectValue > 255))
@@ -151,7 +154,7 @@ bool clp_setParts(u16 mask, ClpBoundary boundary, u16 effectValue)
 }
 bool clp_setTempoScale(u16 scale, ClpBoundary boundary, u16 effectValue)
 {
-    if (!partCount || scale < CLP_TEMPO_MIN || scale > CLP_TEMPO_MAX ||
+    if (CALLIOPE_PCM_VOICES == 2 || !partCount || scale < CLP_TEMPO_MIN || scale > CLP_TEMPO_MAX ||
         (boundary != CLP_IMMEDIATE && boundary != CLP_NEXT_BAR && boundary != CLP_NEXT_EFFECT) ||
         (boundary == CLP_NEXT_EFFECT && effectValue > 255))
         return FALSE;
@@ -288,7 +291,32 @@ u16 clp_poll(ClpEvent *events, u16 capacity)
 #define CALLIOPE_SFX_STATE ((vu8 *)0xA01800)
 #endif
 #ifndef CALLIOPE_PCM_STATE
+#if CALLIOPE_PCM_VOICES == 2
+#define CALLIOPE_PCM_STATE ((vu8 *)0xA01BC0)
+#else
 #define CALLIOPE_PCM_STATE ((vu8 *)0xA01EA0)
+#endif
+#endif
+#if CALLIOPE_PCM_VOICES == 2
+#ifndef CALLIOPE_PCM_READER
+#define CALLIOPE_PCM_READER (*(vu8 *)0xA01EA3)
+#define CALLIOPE_PCM_WRITER (*(vu8 *)0xA01E98)
+#endif
+/* Four aligned FIFO blocks per voice. The sampled reader can lag briefly,
+   so completion stays conservative while the Z80 finishes servicing a block. */
+static bool queuedPcmToken(vu8 *voice, u16 token, u8 reader, u8 queued)
+{
+    u16 block;
+    for (block = 0; block < 4; block++)
+    {
+        u8 span = voice[20 + block];
+        u8 distance = (u8)(block * 64 + span - reader);
+        if (span && distance && distance <= queued &&
+            voice[24 + block] == (u8)token && voice[28 + block] == (u8)(token >> 8))
+            return TRUE;
+    }
+    return FALSE;
+}
 #endif
 bool clp_sfxActive(u16 token)
 {
@@ -304,9 +332,22 @@ bool clp_sfxActive(u16 token)
         if (context[0] && context[4] == (u8)token && context[5] == (u8)(token >> 8))
             active = TRUE;
     }
+#if CALLIOPE_PCM_VOICES == 2
+    u8 reader = CALLIOPE_PCM_READER;
+    u8 queued = (u8)(CALLIOPE_PCM_WRITER - reader);
+    for (i = 0; !active && i < 2; i++)
+    {
+        vu8 *voice = CALLIOPE_PCM_STATE + i * 32;
+        if (voice[12] && voice[16] && voice[14] == (u8)token && voice[15] == (u8)(token >> 8))
+            active = TRUE;
+        else if (queued)
+            active = queuedPcmToken(voice, token, reader, queued);
+    }
+#else
     if (!active && CALLIOPE_PCM_STATE[32] && CALLIOPE_PCM_STATE[12] &&
         CALLIOPE_PCM_STATE[14] == (u8)token && CALLIOPE_PCM_STATE[15] == (u8)(token >> 8))
         active = TRUE;
+#endif
     if (!taken) Z80_releaseBus();
     SYS_enableInts();
     return active;

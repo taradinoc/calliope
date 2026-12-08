@@ -1,0 +1,24 @@
+; Clamp unsigned sum minus 128 to the DAC range. Carry selects the upper
+; half of the nine-bit sum. B bounds ROM reads between DAC/DMA polls.
+mix_byte:
+        LD A,(DE)
+        ADD A,(HL)
+        JR C,mix_upper
+        SUB $80
+        JR NC,mix_store
+        XOR A
+        JR mix_store
+mix_upper:
+        ADD A,$80
+        JR NC,mix_store
+        LD A,255
+mix_store:
+        LD (DE),A
+        INC E
+        INC HL
+        DJNZ mix_byte
+        LD A,C
+        OR A
+        JP Z,pcm_segment_done
+        JP mix_copy
+mix_copy_end:

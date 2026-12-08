@@ -15,7 +15,11 @@ tick:
         OR A
         RET NZ
         LD HL,(MUSICACC)
+        IF MIX2
+        LD DE,(MUSICHZ)
+        ELSE
         LD DE,(SCALEDHZ)
+        ENDIF
         ADD HL,DE
 clock_again:
         LD DE,300
@@ -39,5 +43,7 @@ clock_change:
         XOR A
         LD (MUSICACC),A
         LD (MUSICACC+1),A
+        IF MIX2=0
         CALL tempo_rate
+        ENDIF
         JP decode

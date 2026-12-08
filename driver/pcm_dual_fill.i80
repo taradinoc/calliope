@@ -1,0 +1,34 @@
+; The first pass writes unpublished FIFO bytes. The second pass adds to
+; those bytes at the identical frontier. No source samples are rewound.
+        ; One tag per voice and aligned 64-byte block. Clear both slots
+        ; before reusing FIFO space, including the lane that stays silent.
+        LD A,IYH
+        RLCA
+        RLCA
+        AND 3
+        OR 20
+        LD (pcm_tag_slot+1),A
+        OR PCM0 & 255
+        LD L,A
+        LD H,PCM0/256
+        LD (HL),0
+        SET 5,L
+        LD (HL),0
+        LD IX,PCM0
+        LD A,(IX+12)
+        DEC A
+        JR NZ,pcm_use_second
+        LD A,(PCM1+12)
+        DEC A
+        JR NZ,pcm_fill
+        LD A,1
+        LD (MIXMODE),A
+        LD (FILLRUN),A
+        LD B,64
+        CALL pcm_fill_body
+        LD A,2
+        LD (MIXMODE),A
+        LD IXL,PCM1 & 255
+        JR pcm_fill
+pcm_use_second:
+        LD IXL,PCM1 & 255

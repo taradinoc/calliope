@@ -7,12 +7,12 @@ import re
 from clpconvert import atomic, compile_cached
 
 
-def prepare_bank(manifest, output, region, hybrid, symbol):
+def prepare_bank(manifest, output, region, hybrid, symbol, pcm_voices=1):
     if not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", symbol):
         raise ValueError("Bank symbol must be a C identifier")
     output = Path(output)
     data, report, header, _ = compile_cached(
-        manifest, region, output / "cache", "hybrid" if hybrid else "z80"
+        manifest, region, output / "cache", "hybrid" if hybrid else "z80", pcm_voices
     )
     outputs = {
         (output / name).resolve()

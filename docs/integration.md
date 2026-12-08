@@ -121,6 +121,7 @@ symbols. Verify this integration when updating SGDK.
 | `CALLIOPE_BUILD_DIR` | `out/calliope`; project-relative generated directory |
 | `CALLIOPE_REGION` | `ntsc`, or `pal` |
 | `CALLIOPE_HYBRID` | Public header default `0`; `1` enables 68000 sequencing |
+| `CALLIOPE_PCM_VOICES` | `1` by default. Select `2` for the [two-voice pure Z80 build](dual-pcm.md). |
 | `CALLIOPE_HOST_PCM` | `0`; optional hybrid comparison path |
 | `CALLIOPE_PYTHON` | `python`, or an executable path |
 | `CALLIOPE_CONFIG_HEADER` | Public configuration header; optional project header |
