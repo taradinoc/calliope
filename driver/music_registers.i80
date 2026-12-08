@@ -42,6 +42,16 @@ music_sync_dac:
         LD A,(SYNCQCOUNT)
         OR A
         RET Z
+        IF MIX2
+        ; A patch upload can last longer than the queued audio. Finish the
+        ; current PCM block before allowing a due batch to start.
+        LD A,(FILLRUN)
+        OR A
+        JR Z,music_sync_can_drain
+        INC IYL ; retry on the next DAC sample
+        RET
+music_sync_can_drain:
+        ENDIF
         XOR A
         LD (SYNCHEADLEFT),A
         ; Retire recursive drains while the current queue walk owns its head.
@@ -97,6 +107,9 @@ music_sync_due:
         JR C,music_sync_low_pcm
         EX DE,HL
 music_sync_pop:
+        IF MIX2
+        RST $08
+        ENDIF
         ; With a synchronous refill and saved caller registers, RAM-only delivery
         ; may run on the producer stack. ROM reads retain their own DMA guard.
         INC L

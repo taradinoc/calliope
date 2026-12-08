@@ -3,6 +3,7 @@ pcm_check_end:
         CALL pcm_check_voice
         LD IX,PCM1
 pcm_check_voice:
+        RST $08
         LD A,(IX+12)
         CP 2
         RET NZ

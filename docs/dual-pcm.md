@@ -53,9 +53,9 @@ mix several bytes between DAC polls and reserve FIFO headroom during sequencing.
 
 ## Memory and refill
 
-The assembled image is 8192 bytes. The main code ends at $16F6 (exclusive).
+The assembled image is 8192 bytes. The main code ends at $16FB (exclusive).
 The assembler checks the overlays and fixed-state boundaries. Configuration
-reports 5878 bytes of main code and 525 bytes of measured extension code.
+reports 5883 bytes of main code and 536 bytes of measured extension code.
 
 | Z80 RAM | Use |
 |---|---|
@@ -67,13 +67,17 @@ reports 5878 bytes of main code and 525 bytes of measured extension code.
 | $1BC0–$1BFF | Two 32-byte voice records including loop, owner, token and FIFO tail tags |
 | $1C00–$1CFF | DAC FIFO and unpublished first-pass samples |
 | $1D40–$1DBF | Sixteen eight-byte host command slots |
+| $1EA4–$1EAD | Selects the mixer poll interval at the start of a song tick |
 
 A solo source takes the copy path at authored gain. During overlap, the first
 pass stages up to 64 samples in free FIFO space. The second maps the other ROM
-window and publishes completed samples in groups of up to six. Each result is
+window and polls the DAC every three mixed bytes, or four if another song tick
+is pending. Each result is
 `clamp(first + second - 128, 0, 255)`. Both passes split at each sample end,
 loop and 32 KiB ROM boundary. Protected ROM reads wait while the DAC can consume
-published bytes. There is no separate staging allocation.
+published bytes. A refill starts with fewer than 112 queued bytes. The producer
+claims the refill before polling the DAC. Queued FM register delivery waits
+until the refill returns so a patch upload cannot stall unpublished samples.
 
 ## Game results
 
@@ -81,26 +85,31 @@ These are instrumented Genesis Plus GX runs on matched game snapshots. The
 BlazGen comparison uses the same game code, bank and input. The nominal rate is
 the timer setting. Effective rates below come from timestamps of actual DAC writes.
 
-| Area 1 weapons, first 3248 frames | One voice | Two voices |
-|---|---:|---:|
-| Song ticks / maximum pending | 2979 / 2 | 2979 / 2 |
-| Game updates / missed game frames | 3244 / 0 | 3244 / 0 |
-| Worst game work, scanlines | 167 | 168 |
-| Effective DAC rate | 6499.62 Hz | 6384.35 Hz |
-| Two-second DAC windows | 6439–6549 Hz | 6117–6503 Hz |
-| DAC interval, p95 / p99 / maximum, in timer periods | 1.50 / 1.95 / 7.68 | 1.55 / 1.95 / 8.05 |
-| First small blast onset | 39.1 ms | 41.7 ms |
-| First large blast onset | 24.4 ms | 34.9 ms |
-| First cluster pulse onset | 23.6 ms | 37.9 ms |
+| Area 1 weapons, first 3248 frames | One voice | Initial mixer (7de6ccbdfdd8) | Revised mixer |
+|---|---:|---:|---:|
+| Song ticks / maximum pending | 2979 / 2 | 2979 / 2 | 2979 / 5 |
+| Game updates / missed game frames | 3244 / 0 | 3244 / 0 | 3244 / 0 |
+| Worst game work, scanlines | 167 | 168 | 168 |
+| Effective DAC rate | 6499.62 Hz | 6384.35 Hz | 6600.61 Hz |
+| Two-second DAC windows | 6439–6549 Hz | 6117–6503 Hz | 6519–6630 Hz |
+| DAC interval, p95 / p99 / maximum, in timer periods | 1.50 / 1.95 / 7.68 | 1.55 / 1.95 / 8.05 | 1.42 / 1.66 / 2.89 |
+| First small blast onset | 39.1 ms | 41.7 ms | 22.3 ms |
+| First large blast onset | 24.4 ms | 34.9 ms | 25.9 ms |
+| First cluster pulse onset | 23.6 ms | 37.9 ms | 24.9 ms |
 
 Onset is elapsed time from the first observed command enqueue to the first DAC
 byte that differs between two matched runs with that effect replaced by opposite
-constant levels. The one- and two-voice runs each delivered 13,843 FM/PSG
+constant levels. The one-voice and initial mixer runs each delivered 13,843 FM/PSG
 writes in that segment. The interleaved BlazGen write streams differ.
 
 The four complete Area 1 tapes (area1, weapons, auxiliary-center and auxiliary)
 ran for 18,785, 18,876, 17,946 and 26,969 frames. All finished with zero
-underruns, zero faults and intact stack guards. The weapons replay had 1202
+underruns, zero faults and intact stack guards on both mixers. On the revised
+mixer, 977,216 checked DAC bytes across the four tapes matched the reference.
+The weapons replay included 1160 frames with music and an effect active and
+229 with two effects active. Its 139,328 checked bytes all matched.
+
+On the initial mixer the weapons replay had 1202
 frames with both music and an effect active and 270 with two effects active.
 On that tape 134,656 DAC bytes from consecutive complete mixed blocks matched
 an independent sum of the cartridge samples. The first 3248 frames included
@@ -109,8 +118,9 @@ drum/cluster bytes, and 128 bytes from two copies of the small blast. A separate
 contention test submitted the authored death effect over two blasts. It evicted
 the older blast, and a subsequent cluster pulse yielded.
 
-At authored levels, 1783 of 52,680 mixed samples saturated in the 3248-frame
-excerpt (3.38%). The stereo captures in the validation workspace cover frames
+At authored levels, 1646 of 56,131 checked mixed samples saturated in the
+revised excerpt (2.93%), compared with 1783 of 52,680 (3.38%) initially.
+The stereo captures in the validation workspace cover frames
 300–899, including the first large blast. Hardware playback and listening
 approval of these levels remain open.
 
@@ -119,32 +129,37 @@ elevator hum remained active, with at most one pending tick in PAL and zero
 in NTSC. The game-side handoff test also covered pause, resume, token
 completion and reacquisition of the held effect.
 
-Bonk2Gen's 12,000-frame music02 run advanced 12,016 ticks in both builds.
-All 36,630 FM/PSG writes matched byte for byte. Both runs had zero underruns,
-zero faults and intact guards. Two-second windows were 6421–6547 Hz with one
-voice and 6393–6516 Hz with two. The token-controlled motors became silent
+Bonk2Gen's 12,000-frame music02 run advanced 12,016 ticks in all three builds.
+All had zero underruns, zero faults and intact guards. The first 36,630 FM/PSG
+writes matched byte for byte. The revised mixer emitted one additional write
+before cutoff. Running the initial mixer one more frame reproduced it exactly.
+Two-second windows were 6421–6547 Hz with one voice, 6393–6516 Hz with the
+initial mixer and 6575–6625 Hz with the revised mixer. The mixer mean rose from
+6456.95 to 6602.78 Hz. Its p99 interval fell from 1.94 to 1.62 timer periods
+and its maximum from 3.37 to 2.77. The token-controlled motors became silent
 after replacement. Game adapter tests passed the 256-tick fade, transitions
 and token rollover. The measurements apply to this matched bank and game
 snapshot. The [historical music02 run](dac-song-2026-11-06.md) used a different
 capture and reached higher rates.
 
 **Strict clock acceptance remains open.** The gate requires mean rate within
-0.1% of nominal and a maximum interval of two periods. Both matched builds
-missed the gate. The dual build adds up to 14.3 ms to first-effect onset in the
-three measured BlazGen cases. The mixer remains opt-in for hardware validation.
+0.1% of nominal and a maximum interval of two periods. All three builds
+missed the gate. The revised mixer remains opt-in for hardware validation.
 
 ## Reproducing the checks
 
 Use an instrumented core from `tools/build_trace_core.py`. Supply a game ROM
 linked with this two-voice driver. For the PAL fixture use a ROM containing a
 PAL bank, such as BonkGen. The fixture appends private sample data to a
-temporary copy and requires two free 32 KiB cartridge windows.
+temporary copy and requires two free 32 KiB cartridge windows. Use a game
+that leaves the command ring idle during the synthetic test.
 
 ```sh
 python tools/adapter_test.py --pcm-voices 2
-python tools/pcm_dual_smoke.py --core CORE --rom BONK_ROM
+python tools/pcm_dual_smoke.py --core CORE --rom BLAZ_ROM
 python tools/pcm_dual_smoke.py --core CORE --rom BONK_ROM --pal
 python tools/pcm_dual_replay.py --core CORE --rom BLAZ_ROM --check-mix PATH/area1-weapons.u16le
+python tools/pcm_dual_replay.py --core CORE --rom BLAZ_ROM --check-mix --timing --frames 3248 PATH/area1-weapons.u16le
 ```
 
 The deterministic fixture checks every captured byte across starts in either

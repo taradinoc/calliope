@@ -69,6 +69,9 @@ channels_schedule_pass:
         LD A,(NPARTS)
         LD B,A
 channels_schedule_loop:
+        IF MIX2
+        RST $08
+        ENDIF
         LD A,(HL)
         CP 9
         LD A,C

@@ -183,7 +183,8 @@ def prepare(sgdk, header, out, driver_asm, hybrid=None, host_pcm=None, make_writ
             ("pan_restore_start", "pan_restore_end"),
         ]
         if config["pcm_voices"] == 2:
-            ranges.extend([("mix_byte", "mix_copy_end"), ("pcm_priority", "pcm_priority_end")])
+            ranges.extend([("mix_byte", "mix_copy_end"), ("pcm_priority", "pcm_priority_end"),
+                           ("mix_tick_budget", "mix_tick_budget_end")])
         for begin, end in ranges:
             first = re.search(r"\b([0-9A-Fa-f]{4})\s+" + begin + ":", text)
             last = re.search(r"\b([0-9A-Fa-f]{4})\s+" + end + ":", text)

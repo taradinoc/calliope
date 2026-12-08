@@ -58,6 +58,9 @@ vint_hold:
         EI
         RETI
 main:
+        IF MIX2
+        RST $08
+        ENDIF
         CALL pcm_service
         LD A,(PROTECT)
         OR A
@@ -212,6 +215,9 @@ fetch:
         OR A
         JR Z,fetch_miss
 fetch_cached:
+        IF MIX2
+        RST $08
+        ENDIF
         LD A,12
         LD HL,SEQVALID
         SUB (HL)
@@ -240,6 +246,18 @@ fetch_refill:
         LD DE,SEQCACHE
         LD BC,12
 fetch_map:
+        IF MIX2
+        PUSH HL
+        PUSH BC
+        LD A,H
+        RLCA
+        LD A,(SEQ+2)
+        RLA
+        CALL restore_patch_bank
+        POP BC
+        POP HL
+        SET 7,H
+        ELSE
         LD (RPTR),HL
         LD A,(SEQ+2)
         LD (RPTR+2),A
@@ -247,8 +265,8 @@ fetch_map:
         LD HL,(RPTR)
         DEC HL
         SET 7,H
-; read polls the DAC immediately before this bounded twelve-byte copy.
-; Keep DMA checks between four-byte groups; the copy fits one sample period.
+        ENDIF
+; Poll and check DMA protection before each six-byte cartridge read group.
 fetch_copy:
         RST $08
         LD A,(PROTECT)
@@ -290,6 +308,9 @@ commands:
         LD DE,TEMP
         LD BC,8
         LDIR
+        IF MIX2
+        RST $08
+        ENDIF
         LD A,(CMDR)
         INC A
         LD (CMDR),A
@@ -1084,7 +1105,12 @@ music_yield_fill:
         PUSH HL
         LD A,(RPTR+2)
         PUSH AF
+        IF MIX2
+        ; Only the DAC consumer runs between the low-water check and reservation.
+        CALL pcm_work_if_space
+        ELSE
         CALL pcm_work
+        ENDIF
         POP AF
         LD (RPTR+2),A
         POP HL
@@ -1128,7 +1154,11 @@ FRAMETARGET EQU SYNCFRONT
 ; A = pending ticks after consuming this one. Backlogged ticks keep their
 ; earlier deadline; an expired countdown saturates instead of wrapping.
 frame_deadline:
+        IF MIX2
+        CALL mix_tick_budget
+        ELSE
         LD B,A
+        ENDIF
         EXX
         LD A,C
         EXX
@@ -1217,15 +1247,27 @@ restore_patch_bank:
         RET Z
         LD (HL),A
         LD HL,$6000
+        IF MIX2
+        LD B,4
+patch_bank_loop:
+        LD (HL),A
+        RRCA
+        LD (HL),A
+        RRCA
+        ELSE
         LD B,8
 patch_bank_loop:
         LD (HL),A
         RRCA
+        ENDIF
         DJNZ patch_bank_loop
         XOR A
         LD (HL),A
         RET
 patch_transfer:
+        IF MIX2
+        RST $08
+        ENDIF
         LD HL,(ym+1)
         PUSH HL
         LD HL,ym_direct
@@ -1606,6 +1648,24 @@ music_sync_prepare_direct:
         JP pcm_service
         IF $ > $1D40
         ERROR "Cold audio helpers overlap the host command ring"
+        ENDIF
+        IF MIX2
+        ; The dual driver moved both descriptors out of this page. MIXREAD
+        ; at $1EA3 is live. The next routine must end before silence_channel.
+        BLOCK $1EA4-$
+mix_tick_budget:
+        ; A is the tick backlog after consuming this tick. Poll every three
+        ; mixed bytes when caught up, or four while another tick is waiting.
+        LD B,A
+        CP 1
+        SBC A,A
+        ADD A,4
+        LD (mix_width+1),A
+        RET
+mix_tick_budget_end:
+        IF $ > $1EB0
+        ERROR "Mixer tick budget overlaps silence helper"
+        ENDIF
         ENDIF
         BLOCK $1EB0-$
 silence_extension_start:

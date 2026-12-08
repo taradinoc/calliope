@@ -42,7 +42,8 @@ pcm_sfx:
         LD A,1
 pcm_select:
         PUSH AF
-        CALL pcm_prime
+        RST $08
+        CALL music_sync_audio
         CALL pcm_check_end
         POP AF
         LD C,A
@@ -99,4 +100,3 @@ pcm_selected:
         JR NZ,pcm_descriptor_restart
         LD A,IXL
         LD (pcm_music_lane+2),A
-        JR pcm_descriptor_restart

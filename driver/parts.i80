@@ -15,7 +15,9 @@ ROWMARK EQU $1F46
 parts_load:
         XOR A
         LD (PARTBLOCK),A
+        IF MIX2=0
         LD (SWREQ),A
+        ENDIF
         LD HL,TEMP+4
         LD B,3
 parts_pointer:
@@ -113,9 +115,8 @@ voice_blocked:
         RET NZ
         JP music_blocked
 parts_request:
-        LD HL,(TEMP+4)
-        LD (SWMASK),HL
         IF MIX2
+        LD DE,(TEMP+4)
         JR parts_apply
 part_boundary:
         CALL fetch
@@ -123,6 +124,8 @@ part_boundary:
         CALL fetch
         JP decode
         ELSE
+        LD HL,(TEMP+4)
+        LD (SWMASK),HL
         LD HL,(TEMP+6)
         LD (SWMARK),HL
         LD A,(TEMP+1)
@@ -157,13 +160,17 @@ parts_due:
         RET NZ
         ENDIF
 parts_apply:
+        IF MIX2=0
         XOR A
         LD (SWREQ),A
+        ENDIF
         LD A,(NPARTS)
         OR A
         RET Z
         LD B,A
+        IF MIX2=0
         LD DE,(SWMASK)
+        ENDIF
         LD IX,PARTS
 parts_apply_voice:
         RST $08

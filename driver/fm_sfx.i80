@@ -131,6 +131,9 @@ fm_find_instance:
         LD IX,$1800
         LD B,4
 fm_find_instance_loop:
+        IF MIX2
+        RST $08
+        ENDIF
         LD A,(IX+0)
         OR A
         JR Z,fm_instance_found
@@ -154,6 +157,9 @@ fm_choose_channel:
         LD HL,OWNERS+7
         LD C,7
 fm_free_channel:
+        IF MIX2
+        RST $08
+        ENDIF
         SLA E
         JR NC,fm_free_next
         LD A,(HL)
@@ -244,6 +250,9 @@ fm_acquire:
         LD IX,$1800
         LD B,4
 fm_age_existing:
+        IF MIX2
+        RST $08
+        ENDIF
         LD A,(IX+0)
         OR A
         JR Z,fm_age_next
@@ -335,6 +344,9 @@ fm_release:
         LD C,0
         LD HL,OWNERS
 fm_release_owned:
+        IF MIX2
+        RST $08
+        ENDIF
         LD A,(HL)
         CP B
         JR NZ,fm_release_next
@@ -354,6 +366,9 @@ fm_release_next:
         LD IX,$1800
         LD B,4
 fm_compact_age:
+        IF MIX2
+        RST $30
+        ENDIF
         BIT 0,(IX+0)
         JR Z,fm_compact_next
         CP (IX+3)

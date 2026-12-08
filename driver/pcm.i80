@@ -1,5 +1,9 @@
 ; ROM-backed DAC refill. The dual build mixes a second pass into unpublished FIFO bytes.
+        IF MIX2
+PCM_LOOKAHEAD EQU 112 ; roughly one NTSC frame before starting another 64-byte refill
+        ELSE
 PCM_LOOKAHEAD EQU 192
+        ENDIF
 PCM_TIMER_A EQU 1016 ; 1152 YM clocks per DAC sample
         IF MIX2
 PCM0 EQU $1BC0
@@ -253,10 +257,14 @@ pcm_work:
         CALL pcm_buffered
         CP PCM_LOOKAHEAD
         RET NC
+pcm_work_if_space:
         LD A,(PROTECT)
         OR A
         RET NZ
         IF MIX2
+        ; Claim the producer before any DAC poll can start register delivery.
+        INC A ; PROTECT was zero
+        LD (FILLRUN),A
         CALL pcm_read_c
         LD (MIXREAD),A
         CALL pcm_check_end
@@ -267,11 +275,10 @@ pcm_work:
 ; Refill on the main stack. No suspended coroutine may retain foreign ROM
 ; cursors across a queued patch; music_yield still rejects recursive refills.
 pcm_fill:
-        IF MIX2
-        LD B,64
-        ENDIF
+        IF MIX2=0
         LD A,1
         LD (FILLRUN),A
+        ENDIF
         CALL pcm_fill_body
         XOR A
         LD (FILLRUN),A
@@ -283,11 +290,7 @@ pcm_fill:
 pcm_fill_body:
         LD A,IYH
         LD E,A
-        IF MIX2
-        LD A,B
-        ELSE
         LD A,64
-        ENDIF
         LD ($1E9B),A
 pcm_segment:
         LD D,$1C
@@ -342,8 +345,6 @@ pcm_segment_fifo_ready:
         LD L,(IX+0)
         LD H,(IX+1)
         SET 7,H
-        LD A,($1E9C)
-        LD C,A
         LD B,0
         LD A,(MIXMODE)
         CP 2
@@ -395,6 +396,9 @@ pcm_tail:
         LDI
         JR pcm_copy
 pcm_segment_done:
+        IF MIX2
+        RST $08
+        ENDIF
         IF MIX2
         CALL pcm_record_tag
         ENDIF
@@ -558,10 +562,15 @@ pcm_record_token:
 mix_copy:
         ; Only mixed bytes may become visible during a protected ROM wait.
         LD IYH,E
-        CALL pcm_rom_guard
+mix_guard:
+        RST $08
+        LD A,(PROTECT)
+        OR A
+        JR NZ,mix_guard
+mix_width:
+        LD B,3
         LD A,C
-        SUB 6
-        LD B,6
+        SUB B
         JR NC,mix_group
         LD B,C
         XOR A

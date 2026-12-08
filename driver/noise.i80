@@ -25,6 +25,9 @@ noise_mask_ready:
         LD A,(PCMDESC+11)
         LD D,A
 noise_mask_low:
+        IF MIX2
+        RST $30
+        ENDIF
         LD A,E
         OR D
         RET Z
@@ -34,6 +37,9 @@ noise_mask_low:
         LD A,(TARGET)
         LD C,A
 noise_validate:
+        IF MIX2
+        RST $08
+        ENDIF
         SRL D
         RR E
         JR NC,noise_valid_next
@@ -72,6 +78,9 @@ noise_has_context:
         LD A,(TARGET)
         LD C,A
 noise_preempt:
+        IF MIX2
+        RST $08
+        ENDIF
         SRL D
         RR E
         JR NC,noise_preempt_next
@@ -107,6 +116,9 @@ noise_first_found:
         LD A,(TARGET)
         LD C,A
 noise_claim:
+        IF MIX2
+        RST $08
+        ENDIF
         SRL D
         RR E
         JR NC,noise_claim_next
