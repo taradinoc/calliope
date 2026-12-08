@@ -394,13 +394,11 @@ start:
         LD HL,SHARED+33
         INC (HL) ; odd: elapsed publication in progress
         LD HL,TICK
+        LD B,4
+start_tick_zero:
         LD (HL),A
         INC L
-        LD (HL),A
-        INC L
-        LD (HL),A
-        INC L
-        LD (HL),A
+        DJNZ start_tick_zero
         LD HL,(TEMP+2)
         LD (GEN),HL
         LD HL,SHARED+33
@@ -1318,7 +1316,7 @@ music_sync_tl_low:
         LD D,A
         RST $08
 music_sync_tl_wait:
-        LD A,(HL)
+        LD A,($4000)
         ADD A,A
         JR C,music_sync_tl_wait
         DI

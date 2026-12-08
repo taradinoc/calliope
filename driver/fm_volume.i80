@@ -55,8 +55,9 @@ level_op:
         JR Z,level_physical
         PUSH BC
         LD HL,(CURPART)
-        LD DE,9
-        ADD HL,DE
+        LD A,L
+        OR 9
+        LD L,A
         EX DE,HL
         LD HL,TLTEMP
         LD BC,5
