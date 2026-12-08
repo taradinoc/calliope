@@ -44,6 +44,19 @@ music_sync_prepare:
         LD A,(SYNCCAPTURE)
         OR A
         JP Z,music_sync_prepare_direct
+        ; If the tick frontier has already expired (A' == 0) and SYNCQ is empty,
+        ; write directly to YM/PSG without SYNCQ enqueue/drain overhead.
+        DI
+        EX AF,AF'
+        LD B,A
+        EX AF,AF'
+        EI
+        LD A,(SYNCQCOUNT)
+        OR B
+        JR NZ,music_sync_use_queue
+        LD (SYNCCAPTURE),A
+        JP music_yield
+music_sync_use_queue:
         LD HL,music_sync_ym
         LD (ym+1),HL
         LD HL,music_sync_psg_active

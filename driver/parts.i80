@@ -19,12 +19,7 @@ parts_load:
         LD (SWREQ),A
         ENDIF
         LD HL,TEMP+4
-        LD B,3
-parts_pointer:
-        CALL read
-        LD (HL),A
-        INC HL
-        DJNZ parts_pointer
+        CALL read3
         CALL read
         LD (SONGSYNC),A
         AND 31
@@ -46,13 +41,14 @@ parts_load_byte:
         INC HL
         DEC C
         JR NZ,parts_load_byte
-        LD (HL),0
+        XOR A
+        LD (HL),A
         INC HL
         LD (HL),255
         INC HL
-        LD (HL),0
+        LD (HL),A
         INC HL
-        LD (HL),0
+        LD (HL),A
         CALL music_yield
         LD (IX+14),0
         LD DE,16

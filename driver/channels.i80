@@ -16,26 +16,24 @@ channels_sync:
         JP music_sync_prepare
 
 channels_pointer:
-        CALL read
-        LD E,A
-        LD A,(BASE)
-        ADD A,E
-        LD (IX+1),A
+        PUSH IX
+        POP DE
+        XOR A
+        LD (DE),A
+        INC DE
+        LD HL,BASE
+        LD B,3
+channels_ptr_loop:
         PUSH AF
         CALL read
-        LD E,A
+        LD C,A
         POP AF
-        LD A,(BASE+1)
-        ADC A,E
-        LD (IX+2),A
-        PUSH AF
-        CALL read
-        LD E,A
-        POP AF
-        LD A,(BASE+2)
-        ADC A,E
-        LD (IX+3),A
-        LD (IX+0),0
+        LD A,(HL)
+        ADC A,C
+        LD (DE),A
+        INC HL
+        INC DE
+        DJNZ channels_ptr_loop
         RET
 channels_load:
         LD IX,WAIT
