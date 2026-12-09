@@ -34,6 +34,18 @@ class BuildConfig(unittest.TestCase):
     def test_override_and_host_comparison(self):
         config=resolve(SDK,self.header,0);self.assertEqual((config['hybrid'],config['pcm_timer']),(False,1016))
         self.assertEqual(resolve(SDK,self.header,1,1)['driver'],'hybrid.s80')
+    def test_fast_pcm_is_opt_in(self):
+        out = self.root / "fast"
+        config = prepare(SDK, self.header, out, None, hybrid=0, pcm_voices=2, fast_pcm=1)
+        self.assertEqual((config["driver"], config["pcm_timer"]), ("dual_fast.s80", 1018))
+        self.assertIn("#define CALLIOPE_FAST_PCM 1", (out / "calliope_build.h").read_text())
+        fast = (out / "driver.bin").read_bytes()
+        config = prepare(SDK, self.header, out, None, hybrid=0, pcm_voices=2)
+        self.assertEqual((config["driver"], config["pcm_timer"]), ("dual.s80", 1016))
+        self.assertNotEqual(fast, (out / "driver.bin").read_bytes())
+        with self.assertRaises(ValueError):
+            resolve(SDK, self.header, hybrid=0, pcm_voices=1, fast_pcm=1)
+
     def test_invalid_modes_rejected(self):
         for defines in ('#define CALLIOPE_HYBRID typo\n','#define CALLIOPE_HYBRID 2\n','#define CALLIOPE_HYBRID 0\n#define CALLIOPE_HOST_PCM 1\n','#define CALLIOPE_HOST_PCM -1\n'):
             self.header.write_text(defines)

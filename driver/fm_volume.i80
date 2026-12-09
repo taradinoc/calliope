@@ -47,6 +47,9 @@ level_op:
         LD HL,TLTEMP
         LD B,5
         CALL fetch_block
+        IFDEF FASTPCM
+level_loaded:
+        ENDIF
         LD A,(CONTEXT)
         OR A
         JR NZ,level_sfx

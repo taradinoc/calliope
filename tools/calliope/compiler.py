@@ -411,7 +411,26 @@ class Packer:
         return p
 
 
-def packed_pcm(data):
+def fast_levels(manifest):
+    # The direct decoder uses the part index as the hardware FM slot.
+    fm = [f"fm{i}" for i in range(5)]
+    if manifest.get("z80_schedule"):
+        raise FormatError("Fast PCM requires channel streams")
+    for song in manifest.get("songs", []):
+        slots = [voice["slot"] for voice in song["voices"]]
+        if slots not in (fm, fm + ["pcm"]):
+            raise FormatError(f"{song['name']}: fast PCM requires fm0 through fm4 in order and optional pcm")
+    source = Path(__file__).resolve().parents[2] / "driver/levels.i80"
+    rows = [bytes(map(int, line.split()[1].split(","))) for line in source.read_text().splitlines()
+            if line.strip().startswith("DB ")]
+    if len(set(rows)) != 32 or len(rows) != 32 or any(len(row) != 5 for row in rows):
+        raise FormatError("Expected 32 distinct five-byte level entries")
+    return {b"\x37" + row: bytes([0x60 + i]) for i, row in enumerate(rows)}
+
+
+def packed_pcm(data, fast_pcm=False):
+    if fast_pcm:
+        return bytes(data)  # Saturating signed mixer biases the final DAC write.
     # Bias full-range signed samples once; the single-source driver copies DAC bytes.
     return bytes(value ^ 128 for value in data)
 
@@ -421,14 +440,14 @@ def ptr(n):
 
 
 def compile_bank(
-    manifest, region="ntsc", *, base_dir=None, pcm_timer=None, progress=None
+    manifest, region="ntsc", *, base_dir=None, pcm_timer=None, progress=None, fast_pcm=False
 ):
     """Compile a path or an in-memory document without writing source files."""
     source = [None if isinstance(manifest, dict) else Path(manifest).resolve()]
     try:
         return _compile_bank(
             manifest, region, base_dir=base_dir, pcm_timer=pcm_timer,
-            progress=progress, source_context=source,
+            progress=progress, source_context=source, fast_pcm=fast_pcm,
         )
     except FormatError as error:
         if source[0] is None or str(error).startswith(str(source[0]) + ":"):
@@ -438,7 +457,7 @@ def compile_bank(
 
 def _compile_bank(
     manifest, region="ntsc", *, base_dir=None, pcm_timer=None, progress=None,
-    source_context,
+    source_context, fast_pcm=False,
 ):
     if region not in ("ntsc", "pal"):
         raise FormatError("invalid region")
@@ -455,6 +474,9 @@ def _compile_bank(
         path = Path(manifest).resolve()
         m = load_manifest(path)
         dependencies = [str(path)]
+    if fast_pcm and (timer != 1018 or region != "ntsc"):
+        raise FormatError("Fast PCM requires NTSC and timer 1018")
+    level_codes = fast_levels(m) if fast_pcm else None
     scheduled = m.get("z80_schedule", False) and timer == 1016
     header_manifest = dict(m, songs=[])
     pack = Packer()
@@ -502,7 +524,7 @@ def _compile_bank(
                     item.get("loop"),
                     pcm_timer=timer,
                 )
-                address = pack.add(packed_pcm(sample), 128, False)
+                address = pack.add(packed_pcm(sample, fast_pcm), 128, False)
                 effects.append(
                     {
                         "id": item["id"],
@@ -734,9 +756,9 @@ def _compile_bank(
                     ch = integer(select, 0, len(module.channels) - 1, "channel")
                 slot = SLOTS.get(voice["slot"], -1)
                 kind = module.channels[ch][1]
-                channel_label = f"{ch + 1} · {kind.upper()} {module.channels[ch][2] + 1}"
+                channel_label = f"{ch + 1} Â· {kind.upper()} {module.channels[ch][2] + 1}"
                 if s.names[ch]:
-                    channel_label += " — " + s.names[ch]
+                    channel_label += " â€” " + s.names[ch]
                 if not (
                     (0 <= slot <= 4 and kind == "fm")
                     or (5 <= slot <= 7 and kind == "psg")
@@ -1382,7 +1404,7 @@ def _compile_bank(
                                             + str(e)
                                             + " (configure pcm_gain)"
                                         ) from e
-                                    address = pack.add(packed_pcm(encoded), 128, False)
+                                    address = pack.add(packed_pcm(encoded, fast_pcm), 128, False)
                                     loop = info["loop"] or [0, 0]
                                     descriptor = (
                                         bytes((0, 0, 1, 0))
@@ -1710,7 +1732,8 @@ def _compile_bank(
                         pack.add(pattern, alignment=16)
                         for pattern in split_channels(
                             compiled, len(voices), terminal, 9 in mapping.values(),
-                            max((i for i, slot in enumerate(mapping.values()) if slot != 9), default=0)
+                            max((i for i, slot in enumerate(mapping.values()) if slot != 9), default=0),
+                            level_codes=level_codes
                         )
                     ]
                     orders.append(
@@ -1726,7 +1749,7 @@ def _compile_bank(
                 event_part = max((i for i, slot in enumerate(mapping.values()) if slot != 9), default=0)
                 patterns = schedule_music(streams, list(mapping.values()), terminals,
                                           9 in mapping.values(), event_part, flow.loop) if scheduled else [
-                    split_channels(compiled, len(voices), terminal, 9 in mapping.values(), event_part)
+                    split_channels(compiled, len(voices), terminal, 9 in mapping.values(), event_part, level_codes)
                     for compiled, terminal in zip(streams, terminals)]
                 for group in patterns:
                     addresses = [pack.add(pattern, alignment=16) for pattern in group]
@@ -2043,4 +2066,11 @@ def _compile_bank(
         "dependencies": sorted(set(dependencies)),
         "rows": debug,
     }
+    if fast_pcm:
+        samples = [(s["offset"], s["bytes"], s["loop"]) for s in sample_report]
+        samples.extend((e["offset"], e["length"], e["info"]["loop"])
+                       for e in effects if e["kind"] == "pcm")
+        for offset, size, loop in samples:
+            if offset % 64 or not 0 < size < 65536 or loop is not None:
+                raise FormatError(f"Fast PCM needs aligned one-shots under 64 KiB at {offset}")
     return bytes(pack.data), report, ids_header(header_manifest)

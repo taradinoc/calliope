@@ -26,8 +26,16 @@
 #if CALLIOPE_PCM_VOICES == 2 && CALLIOPE_HYBRID
 #error Two PCM voices require the pure Z80 driver
 #endif
+#ifndef CALLIOPE_FAST_PCM
+#define CALLIOPE_FAST_PCM 0
+#endif
+#if CALLIOPE_FAST_PCM && (CALLIOPE_FAST_PCM != 1 || CALLIOPE_PCM_VOICES != 2 || CALLIOPE_HYBRID)
+#error CALLIOPE_FAST_PCM requires two pure Z80 PCM voices
+#endif
 #if CALLIOPE_HYBRID
 #define CALLIOPE_PCM_TIMER_A 1020
+#elif CALLIOPE_FAST_PCM
+#define CALLIOPE_PCM_TIMER_A 1018
 #else
 #define CALLIOPE_PCM_TIMER_A 1016
 #endif

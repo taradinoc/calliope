@@ -66,3 +66,28 @@ Third-party components and supplied example assets have separate terms:
 see [notices](THIRD_PARTY.md) and [asset inventory](examples/ASSETS.md).
 The source and Windows editor archives are release candidates. Publication
 requires resolving the items in [release preparation](docs/releasing.md).
+
+## Fast dual PCM on NTSC
+
+Set these variables before including the SGDK and Calliope makefiles.
+
+```make
+CALLIOPE_REGION := ntsc
+CALLIOPE_HYBRID := 0
+CALLIOPE_PCM_VOICES := 2
+CALLIOPE_FAST_PCM := 1
+```
+
+The default remains the general driver. Fast PCM uses Timer A = 1018
+(8,877.84 Hz), a 256-byte FIFO and a signed saturating mixer. Timer B
+budgets 4,735 DAC writes every 32 ticks. Late writes can bunch together.
+The sequencer sends common FM operations directly to the chip. The fast
+profile reserves opcodes $60 through $7F for the level table in
+`driver/levels.i80`. Rebuild driver and bank together when changing it.
+
+Use five song parts in slot order fm0 through fm4, optionally followed by
+pcm. This leaves room for the clock in Z80 RAM. Scheduled streams, PAL
+and looping samples are unsupported. Each converted sample must be
+smaller than 64 KiB and start on a 64-byte boundary. Conversion checks
+these constraints. For standalone conversion use `--mode fast --pcm-voices 2`.
+Use the standard profile for other mappings or looping samples.

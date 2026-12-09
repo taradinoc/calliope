@@ -8,7 +8,11 @@ patch_commit:
         LD H,$1F
         LD A,(HL)
         OR A
+        IFDEF FASTPCM
+        JP NZ,music_sync_written
+        ELSE
         JR NZ,music_sync_written
+        ENDIF
         LD A,1
         LD (PREMODE),A
         JR patch_commit_transfer

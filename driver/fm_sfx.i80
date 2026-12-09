@@ -281,6 +281,16 @@ fm_age_next:
         LD (IX+8),A
         JP sfx_loop_init
 fm_sfx_tick:
+        IFDEF FASTPCM
+        LD A,($1800)
+        LD HL,$1810
+        OR (HL)
+        LD L,$20
+        OR (HL)
+        LD L,$30
+        OR (HL)
+        RET Z
+        ENDIF
         LD HL,(SEQ)
         PUSH HL
         LD A,(SEQ+2)

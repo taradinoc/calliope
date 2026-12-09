@@ -1,0 +1,267 @@
+; Run the common FM stream directly from its mapped pattern. The normal
+; decoder handles startup, restored/stolen channels and uncommon commands.
+; IX points at the channel cursor. Caller saved the channel loop registers.
+fast_track:
+        LD A,(PLAYING)
+        DEC A
+        JP NZ,channels_slow
+        LD A,IXL
+        SUB $40
+        RRCA
+        RRCA
+        CP 5
+        JP NC,channels_slow
+        LD C,A
+        RST $08
+        ; The five fixed FM channels use matching part and slot indices.
+        LD A,C
+        OR $20
+        LD L,A
+        LD H,$1F
+        LD A,(HL)
+        SET 4,L
+        OR (HL)
+        JP NZ,channels_slow
+        LD A,(MUTEMASK)
+        OR A
+        JP NZ,channels_slow
+        LD A,(FMATT)
+        OR A
+        JP NZ,channels_slow
+        LD A,C
+        RLCA
+        RLCA
+        RLCA
+        RLCA
+        OR 3
+        LD L,A
+        LD H,$1B
+        BIT 0,(HL)
+        JP Z,channels_slow
+        RST $08
+        LD A,(IX+2)
+        RLCA
+        LD A,(IX+3)
+        RLA
+        CALL restore_patch_bank
+        LD L,(IX+1)
+        LD H,(IX+2)
+        SET 7,H
+        LD DE,$4000
+        LD A,C
+        CP 3
+        JR C,fast_port
+        INC E
+        INC E
+        SUB 3
+fast_port:
+        LD B,A
+fast_read:
+        RST $08
+        LD A,(PROTECT)
+        OR A
+        JR NZ,fast_read
+        LD A,(HL)
+        INC HL
+        CP $80
+        JR NC,fast_wait
+        CP $37
+        JR Z,fast_level
+        CP $36
+        JR Z,fast_pitch
+        CP $11
+        JP Z,fast_note
+        CP $13
+        JP Z,fast_off
+        CP $60
+        JR C,fast_other
+        JP fast_lookup
+fast_wait:
+        CP $FD
+        JR NC,fast_other
+        SUB $7F
+        LD (IX+0),A
+        CALL fast_save
+        JP channels_restore
+fast_other:
+        DEC HL
+        CALL fast_save
+        JP channels_slow
+fast_save:
+        LD (IX+1),L
+        LD A,(IX+2)
+        AND $80
+        RES 7,H
+        OR H
+        LD (IX+2),A
+        RET
+fast_pitch:
+        CALL fast_tune
+        JR fast_read
+fast_tune:
+        PUSH HL
+        CALL fast_guard
+        ; Keep logical frequency for later mask or SFX ownership changes.
+        PUSH DE
+        LD A,C
+        RLCA
+        RLCA
+        RLCA
+        RLCA
+        ADD A,5
+        LD E,A
+        LD D,$1B
+        LD A,(HL)
+        LD (DE),A
+        INC E
+        INC HL
+        LD A,(HL)
+        LD (DE),A
+        EX DE,HL
+        POP DE
+        LD A,B
+        ADD A,$A4
+        CALL fast_write
+        DEC HL
+        LD A,B
+        ADD A,$A0
+        CALL fast_write
+        POP HL
+        INC HL
+        INC HL
+        RET
+fast_level:
+        PUSH HL
+        CALL fast_guard
+        CALL fast_levels
+        POP HL
+        INC HL
+        INC HL
+        INC HL
+        INC HL
+        INC HL
+        JP fast_read
+fast_levels:
+        PUSH BC
+        PUSH DE
+        LD A,C
+        RLCA
+        RLCA
+        RLCA
+        RLCA
+        ADD A,9
+        LD E,A
+        LD D,$1B
+        LD BC,5
+        LDIR
+        EX DE,HL
+        LD A,L
+        SUB 5
+        LD L,A
+        POP DE
+        POP BC
+        RST $08
+        LD A,B
+        ADD A,$40
+        CALL fast_write
+        INC HL
+        LD A,B
+        ADD A,$44
+        CALL fast_write
+        INC HL
+        RST $08
+        LD A,B
+        ADD A,$48
+        CALL fast_write
+        INC HL
+        LD A,B
+        ADD A,$4C
+fast_write:
+        DI
+        LD (DE),A
+        LD A,(HL)
+        INC E
+        LD (DE),A
+        DEC E
+        EI
+        RET
+
+fast_guard:
+        LD A,(PROTECT)
+        OR A
+        RET Z
+        JP pcm_rom_guard
+
+fast_note:
+        XOR A
+        CALL fast_key
+        RST $08
+        CALL fast_tune
+        PUSH HL
+        LD A,C
+        ADD A,FMKEYS & 255
+        LD L,A
+        LD H,FMKEYS/256
+        LD A,(HL)
+        POP HL
+        CALL fast_key
+        JP fast_read
+fast_off:
+        XOR A
+        CALL fast_key
+        JP fast_read
+fast_key:
+        PUSH HL
+        PUSH AF
+        RST $08
+        LD A,C
+        RLCA
+        RLCA
+        RLCA
+        RLCA
+        ADD A,7
+        LD L,A
+        LD H,$1B
+        POP AF
+        LD (HL),0
+        OR A
+        JR Z,fast_key_ready
+        INC (HL)
+fast_key_ready:
+        OR C
+        BIT 1,E
+        JR Z,fast_key_port
+        INC A
+fast_key_port:
+        LD HL,$4000
+        DI
+        LD (HL),$28
+        INC L
+        LD (HL),A
+        EI
+        POP HL
+        RET
+
+; The dictionary uses five bytes per logical volume change, including mask.
+level_address_from_code:
+        SUB $60
+        LD L,A
+        ADD A,A
+        ADD A,A
+        ADD A,L
+        LD L,A
+        LD H,$1A
+        RET
+fast_lookup:
+        PUSH HL
+        CALL level_address_from_code
+        CALL fast_levels
+        POP HL
+        JP fast_read
+level_lookup:
+        CALL level_address_from_code
+        LD DE,TLTEMP
+        LD BC,5
+        LDIR
+        CALL fetch_slot
+        JP level_loaded

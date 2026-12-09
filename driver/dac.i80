@@ -3,27 +3,51 @@ dac_service:
         EXX
         LD A,(HL)
         RRCA
+        IFDEF FASTPCM
+        JP NC,dac_no_tick
+        ELSE
         JR NC,dac_no_tick
+        ENDIF
 dac_tick:
         RRA
+        IFNDEF FASTPCM
         CALL C,frame_signal
+        ENDIF
         LD (HL),$27
         LD A,$1F
         LD (DE),A
+        IFDEF FASTPCM
+        CALL C,clock_poll
+clock_limit:
+        LD A,0
+        CP C
+dac_dispatch:
+        JP NZ,dac_sample
+        JR dac_no_tick
+dac_guard:
+        ENDIF
         LD A,IYH
         CP C
         JP Z,dac_empty
+        IFDEF FASTPCM
+dac_sample:
+        ENDIF
         LD A,(BC)
         INC C
 dac_output:
+        IFDEF FASTPCM
+        XOR $80
+        ENDIF
         LD (HL),$2A
         LD (DE),A
+        IFNDEF FASTPCM
         EX AF,AF'
         SUB 1
         ADC A,0 ; saturate the frontier countdown at zero
         EX AF,AF'
         DEC IYL
         CALL Z,music_sync_dac
+        ENDIF
 dac_no_tick:
         EXX
 dac_return:

@@ -1,4 +1,8 @@
+        IFDEF FASTPCM
+music_sync_dac: DB 0
+        ENDIF
 music_sync_enqueue:
+        IFNDEF FASTPCM
         PUSH HL
         PUSH AF ; physical channel
         RST $08
@@ -62,7 +66,9 @@ music_sync_can_drain:
         PUSH BC
         PUSH DE
         PUSH HL
+        ENDIF
 music_sync_reset_owner:
+        IFNDEF FASTPCM
         LD A,255
         LD (SYNCOWNER),A
 music_sync_drain:
@@ -163,7 +169,9 @@ music_sync_owner_cached:
         CP 3
         JR C,music_sync_port0
         LD L,2
+        ENDIF
 music_sync_port0:
+        IFNDEF FASTPCM
         LD (HL),D
         INC L
         LD (HL),E
@@ -171,7 +179,12 @@ music_sync_port0:
 music_sync_psg_out:
         LD A,E
         LD ($7F11),A
+        ENDIF
 music_sync_written:
+        IFDEF FASTPCM
+        JP decode_invalid
+        INCLUDE "fast_track.i80"
+        ELSE
         EI
         RST $08
         JP music_sync_drain
@@ -189,3 +202,4 @@ music_sync_done:
         POP BC
         EXX
         RET
+        ENDIF

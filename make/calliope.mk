@@ -31,6 +31,9 @@ endif
 ifneq ($(origin CALLIOPE_PCM_VOICES),undefined)
 CLP_CONFIG_ARGS += --pcm-voices $(CALLIOPE_PCM_VOICES)
 endif
+ifneq ($(origin CALLIOPE_FAST_PCM),undefined)
+CLP_CONFIG_ARGS += --fast-pcm $(CALLIOPE_FAST_PCM)
+endif
 ifneq ($(origin CALLIOPE_HOST_PCM),undefined)
 CLP_CONFIG_ARGS += --host-pcm $(CALLIOPE_HOST_PCM)
 endif

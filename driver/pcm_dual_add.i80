@@ -1,3 +1,4 @@
+        IFNDEF FASTPCM
 ; Clamp unsigned sum minus 128 to the DAC range. Carry selects the upper
 ; half of the nine-bit sum. B bounds ROM reads between DAC/DMA polls.
 mix_byte:
@@ -24,3 +25,4 @@ mix_upper:
         LD A,255
         JR mix_store
 mix_copy_end:
+        ENDIF

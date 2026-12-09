@@ -22,7 +22,7 @@ def write(path, text):
         path.write_bytes(raw)
 
 
-def resolve(sgdk, header, hybrid=None, host_pcm=None, pcm_voices=None):
+def resolve(sgdk, header, hybrid=None, host_pcm=None, pcm_voices=None, fast_pcm=None):
     header = Path(header).resolve()
     if not header.is_file():
         raise ValueError("configuration header not found: " + str(header))
@@ -43,6 +43,8 @@ def resolve(sgdk, header, hybrid=None, host_pcm=None, pcm_voices=None):
         command.append("-DCALLIOPE_HOST_PCM=" + str(host_pcm))
     if pcm_voices is not None:
         command.append("-DCALLIOPE_PCM_VOICES=" + str(pcm_voices))
+    if fast_pcm is not None:
+        command.append("-DCALLIOPE_FAST_PCM=" + str(fast_pcm))
     command.append("-")
     source = '#include "' + header.as_posix() + '"\n#include "calliope_config.h"\n'
     source += "#if CALLIOPE_HYBRID\nCLP_HYBRID 1\n#else\nCLP_HYBRID 0\n#endif\n#if CALLIOPE_HOST_PCM\nCLP_HOST_PCM 1\n#else\nCLP_HOST_PCM 0\n#endif\nCLP_TIMER CALLIOPE_PCM_TIMER_A\n"
@@ -78,9 +80,14 @@ def resolve(sgdk, header, hybrid=None, host_pcm=None, pcm_voices=None):
         raise ValueError(
             "header overrides CALLIOPE_HOST_PCM; use a guarded #ifndef default"
         )
-    if t != (1020 if h else 1016):
+    if fast_pcm is not None and (t == 1018) != bool(fast_pcm):
+        raise ValueError("header overrides CALLIOPE_FAST_PCM")
+    if t == 1018 and not h and voices == 2:
+        driver = "dual_fast.s80"
+    elif t != (1020 if h else 1016):
         raise ValueError("PCM timer must follow CALLIOPE_HYBRID")
-    driver = "dual.s80" if voices == 2 else "calliope.s80"
+    else:
+        driver = "dual.s80" if voices == 2 else "calliope.s80"
     if h:
         driver = "hybrid.s80" if p else "hybrid_rom.s80"
     return {
@@ -93,8 +100,8 @@ def resolve(sgdk, header, hybrid=None, host_pcm=None, pcm_voices=None):
     }
 
 
-def prepare(sgdk, header, out, driver_asm, hybrid=None, host_pcm=None, make_writer=write, pcm_voices=None):
-    config = resolve(sgdk, header, hybrid, host_pcm, pcm_voices)
+def prepare(sgdk, header, out, driver_asm, hybrid=None, host_pcm=None, make_writer=write, pcm_voices=None, fast_pcm=None):
+    config = resolve(sgdk, header, hybrid, host_pcm, pcm_voices, fast_pcm)
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     assembler = sgdk_tool(sgdk, "sjasm")
@@ -159,7 +166,7 @@ def prepare(sgdk, header, out, driver_asm, hybrid=None, host_pcm=None, make_writ
             + "\n",
         )
     timer_source = (
-        ROOT / "driver" / (config["driver"] if config["hybrid"] else "pcm.i80")
+        ROOT / "driver" / (config["driver"] if config["hybrid"] or config["pcm_timer"] == 1018 else "pcm.i80")
     )
     timer = re.search(r"PCM_TIMER_A EQU (\d+)", timer_source.read_text())
     if not timer or int(timer.group(1)) != config["pcm_timer"]:
@@ -182,7 +189,10 @@ def prepare(sgdk, header, out, driver_asm, hybrid=None, host_pcm=None, make_writ
             ("level_extension_start", "level_extension_end"),
             ("pan_restore_start", "pan_restore_end"),
         ]
-        if config["pcm_voices"] == 2:
+        if config["pcm_timer"] == 1018:
+            ranges.extend([("pcm_priority", "pcm_priority_end"), ("clock_poll", "clock_end"),
+                           ("init", "fast_boot_end")])
+        elif config["pcm_voices"] == 2:
             ranges.extend([("mix_byte", "mix_copy_end"), ("pcm_priority", "pcm_priority_end"),
                            ("mix_tick_budget", "mix_tick_budget_end")])
         for begin, end in ranges:
@@ -217,6 +227,7 @@ def prepare(sgdk, header, out, driver_asm, hybrid=None, host_pcm=None, make_writ
         ("CALLIOPE_HYBRID", int(config["hybrid"])),
         ("CALLIOPE_HOST_PCM", int(config["host_pcm"])),
         ("CALLIOPE_PCM_VOICES", config["pcm_voices"]),
+        ("CALLIOPE_FAST_PCM", int(config["pcm_timer"] == 1018)),
     ):
         generated += [
             "#ifdef " + name,
@@ -261,6 +272,7 @@ def main():
         help="generate consumer adapter, bus and protected SGDK DMA translation units",
     )
     p.add_argument("--pcm-voices", type=int, choices=(1, 2))
+    p.add_argument("--fast-pcm", type=int, choices=(0, 1))
     p.add_argument("--driver-asm", type=Path)
     p.add_argument("--hybrid", type=int, choices=(0, 1))
     p.add_argument("--host-pcm", type=int, choices=(0, 1))
@@ -275,16 +287,19 @@ def main():
             a.hybrid,
             a.host_pcm,
             make_writer=pending_make.__setitem__,
-            pcm_voices=a.pcm_voices,
+            pcm_voices=a.pcm_voices, fast_pcm=a.fast_pcm,
         )
     except (ValueError, OSError) as e:
         p.exit(1, str(e) + "\n")
+    if config["pcm_timer"] == 1018 and a.region != "ntsc":
+        p.exit(1, "Fast PCM requires NTSC\n")
     if a.bank:
         os.environ["CALLIOPE_PCM_TIMER"] = str(config["pcm_timer"])
         from consumer import prepare_bank
 
         try:
-            prepare_bank(a.bank, a.output_dir, a.region, config["hybrid"], a.symbol, config["pcm_voices"])
+            prepare_bank(a.bank, a.output_dir, a.region, config["hybrid"], a.symbol, config["pcm_voices"],
+                         fast_pcm=config["pcm_timer"] == 1018)
         except (ValueError, OSError) as e:
             p.exit(1, str(e) + "\n")
         config["region"] = a.region

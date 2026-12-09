@@ -4,6 +4,9 @@ TRACKORDER EQU $1920
 SONGSYNC EQU $193E
 
 channels_sync:
+        IFDEF FASTPCM
+        JP music_yield
+        ELSE
         LD B,A
         LD A,(PLAYING)
         RRCA
@@ -15,6 +18,7 @@ channels_sync:
         LD (SYNCCAPTURE),A
         JP music_sync_prepare
 
+        ENDIF
 channels_pointer:
         PUSH IX
         POP DE
@@ -128,6 +132,10 @@ channels_selected:
 channels_due:
         PUSH BC
         PUSH DE
+        IFDEF FASTPCM
+        JP fast_track
+channels_slow:
+        ENDIF
         LD A,IXL
         SUB $40
         RRCA

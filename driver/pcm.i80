@@ -1,10 +1,18 @@
 ; ROM-backed DAC refill. The dual build mixes a second pass into unpublished FIFO bytes.
         IF MIX2
+        IFDEF FASTPCM
+PCM_LOOKAHEAD EQU 192 ; allow a complete refill during FM bursts
+        ELSE
 PCM_LOOKAHEAD EQU 128 ; slightly over one NTSC frame before starting another 64-byte refill
+        ENDIF
         ELSE
 PCM_LOOKAHEAD EQU 192
         ENDIF
+        IFDEF FASTPCM
+; Timer A is set by dual_fast.s80.
+        ELSE
 PCM_TIMER_A EQU 1016 ; 1152 YM clocks per DAC sample
+        ENDIF
         IF MIX2
 PCM0 EQU $1BC0
         ELSE
@@ -257,9 +265,17 @@ pcm_work_if_space:
         ; Claim the producer before any DAC poll can start register delivery.
         INC A ; PROTECT was zero
         LD (FILLRUN),A
+        IFDEF FASTPCM
+        LD A,(PCM0+12)
+        LD HL,PCM1+12
+        OR (HL)
+        CP 2
+        CALL NC,pcm_check_end
+        ELSE
         CALL pcm_read_c
         LD (MIXREAD),A
         CALL pcm_check_end
+        ENDIF
         INCLUDE "pcm_dual_fill.i80"
         ELSE
         LD IX,PCM0
@@ -291,6 +307,12 @@ pcm_segment:
         LD A,(IX+12)
         CP 1
         JP NZ,pcm_zeros
+        IFDEF FASTPCM
+        LD C,64
+        LD A,(IX+4)
+        OR A
+        JR NZ,pcm_segment_fifo_ready
+        ELSE
         CALL pcm_remaining
         JP Z,pcm_zeros
         LD A,($1E9B)
@@ -298,7 +320,15 @@ pcm_segment:
         LD A,(IX+5)
         OR (IX+4)
         JR NZ,pcm_segment_bank
+        ENDIF
         LD A,(IX+3)
+        IFDEF FASTPCM
+        OR A
+        JR NZ,pcm_tail_size
+        CALL pcm_source_end
+        JP pcm_zeros
+pcm_tail_size:
+        ELSE
         CP C
         JR NC,pcm_segment_bank
         LD C,A
@@ -319,6 +349,7 @@ pcm_segment_copy:
         LD A,E
         NEG
         JR Z,pcm_segment_fifo_ready
+        ENDIF
         CP C
         JR NC,pcm_segment_fifo_ready
         LD C,A
@@ -357,19 +388,30 @@ pcm_segment_fifo_ready:
         LD C,A
         LD B,0
         ENDIF
+        IFDEF FASTPCM
+        LD A,C
+        CP 64
+        JR NZ,pcm_tail
+        ENDIF
 pcm_copy:
+        IFNDEF FASTPCM
         IF MIX2=0
         ; The consumer only needs the high IY byte. OUTW is published at
         ; segment completion (or suspension) before main can use it.
         LD IYH,E
         ENDIF
+        ENDIF
         RST $08
         LD A,(PROTECT)
         OR A
+        IFDEF FASTPCM
+        JR NZ,pcm_copy
+        ELSE
         JR NZ,pcm_copy_protected
         LD A,C
         CP 8
         JR C,pcm_tail
+        ENDIF
         LDI
         LDI
         LDI
@@ -378,15 +420,27 @@ pcm_copy:
         LDI
         LDI
         LDI
+        IFDEF FASTPCM
+        JP PE,pcm_copy
+        JR pcm_segment_done
+pcm_tail:
+        ELSE
         JR pcm_copy
 pcm_copy_protected:
+        ENDIF
         CALL pcm_rom_guard
+        IFNDEF FASTPCM
         JR pcm_copy
 pcm_tail:
         OR A
         JR Z,pcm_segment_done
+        ENDIF
         LDI
+        IFDEF FASTPCM
+        JP PE,pcm_tail
+        ELSE
         JR pcm_copy
+        ENDIF
 pcm_segment_done:
         IF MIX2
         RST $08
@@ -394,7 +448,9 @@ pcm_segment_done:
         IF MIX2
         CALL pcm_record_tag
         ENDIF
+        IFNDEF FASTPCM
         CALL pcm_publish
+        ENDIF
         LD A,($1E9C)
         LD C,A
         LD B,0
@@ -413,8 +469,12 @@ pcm_segment_remaining:
         SBC HL,BC
         LD (IX+3),L
         LD (IX+4),H
+        IFDEF FASTPCM
+
+        ELSE
         JR NC,pcm_segment_count
         DEC (IX+5)
+        ENDIF
 pcm_segment_count:
         LD HL,$1E9B
         LD A,(HL)
@@ -435,7 +495,11 @@ pcm_zero_fill:
         ENDIF
         LD A,($1E9B)
         EX DE,HL
+        IFDEF FASTPCM
+        LD D,0
+        ELSE
         LD D,$80
+        ENDIF
 pcm_zero_quad:
         SUB 4
         JR C,pcm_zero_tail
@@ -474,6 +538,7 @@ pcm_publish:
         LD A,E
         LD (OUTW),A
         LD IYH,A
+        IFNDEF FASTPCM
         RET
 pcm_remaining:
         LD A,(IX+5)
@@ -494,6 +559,7 @@ pcm_remaining:
         POP DE
         LD A,1
         OR A
+        ENDIF
         RET
 pcm_source_end:
         LD (IX+12),2
@@ -548,13 +614,86 @@ pcm_record_token:
         LD (HL),A
         RET
 mix_copy:
+        IFDEF FASTPCM
+        CALL pcm_rom_guard
+        ENDIF
         ; Only mixed bytes may become visible during a protected ROM wait.
+        IFDEF FASTPCM
+        LD IYH,E
+        LD A,C
+        AND 3
+        LD B,A
+        LD A,C
+        RRCA
+        RRCA
+        AND $3F
+        LD C,A
+        LD A,B
+        LD B,C
+        OR A
+        JR Z,mix_guard
+        INC B
+        DEC A
+        JR Z,mix_1
+        DEC A
+        JR Z,mix_2
+        JR mix_3
+mix_group:
+        ENDIF
         LD IYH,E
 mix_guard:
         RST $08
         LD A,(PROTECT)
         OR A
         JR NZ,mix_guard
+        IFDEF FASTPCM
+mix_4:
+        LD A,(DE)
+        ADD A,(HL)
+        JP PO,store_4
+        RLCA
+        SBC A,A
+        XOR $80
+store_4:
+        LD (DE),A
+        INC E
+        INC HL
+mix_3:
+        LD A,(DE)
+        ADD A,(HL)
+        JP PO,store_3
+        RLCA
+        SBC A,A
+        XOR $80
+store_3:
+        LD (DE),A
+        INC E
+        INC HL
+mix_2:
+        LD A,(DE)
+        ADD A,(HL)
+        JP PO,store_2
+        RLCA
+        SBC A,A
+        XOR $80
+store_2:
+        LD (DE),A
+        INC E
+        INC HL
+mix_1:
+        LD A,(DE)
+        ADD A,(HL)
+        JP PO,store_1
+        RLCA
+        SBC A,A
+        XOR $80
+store_1:
+        LD (DE),A
+        INC E
+        INC HL
+        DJNZ mix_group
+        JP pcm_segment_done
+        ELSE
 mix_width:
         LD B,3
         LD A,C
@@ -565,6 +704,7 @@ mix_width:
 mix_group:
         LD C,A
         JP mix_byte
+        ENDIF
         ENDIF
 ; ROM reads yield during DMA; already published FIFO bytes remain playable.
 pcm_rom_guard:
@@ -589,7 +729,11 @@ dac_empty:
         LD A,1
         LD (PCMFAULT),A
 dac_empty_silence:
+        IFDEF FASTPCM
+        XOR A
+        ELSE
         LD A,$80
+        ENDIF
         JP dac_output
 
 
@@ -605,6 +749,12 @@ dac_irq:
         LD (HL),$27
         LD A,$1F
         LD (DE),A
+        IFDEF FASTPCM
+        LD A,(clock_cursor)
+        CP C
+        JR Z,dac_irq_done
+dac_irq_sample:
+        ENDIF
         LD A,IYH
         CP C
         JR Z,dac_irq_empty
@@ -614,10 +764,18 @@ dac_irq:
 dac_irq_empty:
         LD A,1
         LD (PCMFAULT),A
+        IFDEF FASTPCM
+        XOR A
+        ELSE
         LD A,$80
+        ENDIF
 dac_irq_out:
+        IFDEF FASTPCM
+        XOR $80
+        ENDIF
         LD (HL),$2A
         LD (DE),A
+        IFNDEF FASTPCM
         EX AF,AF'
         SUB 1
         ADC A,0
@@ -625,6 +783,7 @@ dac_irq_out:
         DEC IYL
         JR NZ,dac_irq_done
         INC IYL ; defer register delivery until outside the asserted video IRQ
+        ENDIF
 dac_irq_done:
         EXX
         RET

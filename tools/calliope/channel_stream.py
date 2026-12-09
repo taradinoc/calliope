@@ -7,7 +7,7 @@ from .timing import CommandStream
 WIDTHS = {**LENGTHS, 0: 1, 0x38: 1, 0x39: 1}
 
 
-def split(commands, count, terminal, synchronized=False, event_part=None):
+def split(commands, count, terminal, synchronized=False, event_part=None, level_codes=None):
     packets = [[] for _ in range(count + 1)]
     part = None
     tick = 0
@@ -48,6 +48,8 @@ def split(commands, count, terminal, synchronized=False, event_part=None):
         previous = 0
         for when, operation in packet:
             stream.wait(when - previous)
+            if level_codes and operation[0] == 0x37:
+                operation = level_codes.get(bytes(operation), operation)
             stream.extend(operation)
             previous = when
         stream.wait(tick - previous)

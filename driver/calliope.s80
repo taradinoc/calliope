@@ -62,6 +62,9 @@ main:
         RST $08
         ENDIF
         CALL pcm_service
+        IFDEF FASTPCM
+        RST $08
+        ENDIF
         LD A,(PROTECT)
         OR A
         JR NZ,main
@@ -74,7 +77,11 @@ main:
         LD A,(PENDING)
         DEC A
         LD (PENDING),A
+        IFDEF FASTPCM
+        EI
+        ELSE
         CALL frame_deadline
+        ENDIF
         CALL tick
         RST $08
         JR main
@@ -508,6 +515,10 @@ decode:
 decode_patch:
         CP $40
         JR C,decode_normal
+        IFDEF FASTPCM
+        CP $60
+        JP NC,level_lookup
+        ENDIF
         CP $50
         JR C,decode_bound_patch
         AND 3
@@ -786,8 +797,14 @@ note_op:
         OR A
         JR Z,note_ready
         LD (HL),0
+        IFDEF FASTPCM
+        LD A,C
+        ADD A,MUSPATCH & 255
+        LD L,A
+        ELSE
         LD HL,MUSPATCH
         ADD HL,DE
+        ENDIF
         XOR A
         LD (SHORTREQ),A
         LD A,(HL)
@@ -1123,6 +1140,9 @@ FRAMEFRONT EQU $1F14
 FRAMETARGET EQU SYNCFRONT
 ; A = pending ticks after consuming this one. Backlogged ticks keep their
 ; earlier deadline; an expired countdown saturates instead of wrapping.
+        IFDEF FASTPCM
+prefetch_queue_op EQU decode_invalid
+        ELSE
 frame_deadline:
         IF MIX2
         CALL mix_tick_budget
@@ -1168,6 +1188,7 @@ prefetch_queue_op:
         LD D,255
         CALL music_sync_enqueue
         JP decode
+        ENDIF
 level_single_output:
         CALL ym
         JP decode
@@ -1191,7 +1212,11 @@ frame_timer_wait:
         AND $80
         JR NZ,frame_timer_wait
         LD (HL),$27
+        IFDEF FASTPCM
+        LD A,$2F
+        ELSE
         LD A,$3F
+        ENDIF
         LD (DE),A
         LD A,C
         ADD A,248
@@ -1217,6 +1242,24 @@ restore_patch_bank:
         RET Z
         LD (HL),A
         LD HL,$6000
+        IFDEF FASTPCM
+        LD (HL),A
+        RRCA
+        LD (HL),A
+        RRCA
+        LD (HL),A
+        RRCA
+        LD (HL),A
+        RRCA
+        LD (HL),A
+        RRCA
+        LD (HL),A
+        RRCA
+        LD (HL),A
+        RRCA
+        LD (HL),A
+        RRCA
+        ELSE
         IF MIX2
         LD B,4
 patch_bank_loop:
@@ -1231,6 +1274,7 @@ patch_bank_loop:
         RRCA
         ENDIF
         DJNZ patch_bank_loop
+        ENDIF
         XOR A
         LD (HL),A
         RET
@@ -1292,6 +1336,7 @@ pcm_off_op:
         CALL part_blocked
         CALL Z,pcm_cancel_music
         JP music_sync_begin
+        IFNDEF FASTPCM
 music_sync_tl_pair:
         LD HL,$4000
         LD A,C
@@ -1321,6 +1366,7 @@ music_sync_tl_wait:
         JR C,music_sync_tl_wait
         DI
         JP music_sync_port0
+        ENDIF
 code_end:
         IF $ > $1700
         ERROR "Code overlaps patch cache at 0x1700"
@@ -1507,6 +1553,10 @@ tone_group_extension_end:
         IF $ > $1B00
         ERROR "Patch output overlaps logical voices"
         ENDIF
+        IFDEF FASTPCM
+        BLOCK $1A00-$
+        INCLUDE "levels.i80"
+        ENDIF
         BLOCK $1AC0-$
 level_single:
         LD B,A
@@ -1554,6 +1604,30 @@ level_single_done:
 ; Boot code is dead before parts_load initializes the logical state page.
 ; Both profiles retain the full 256-byte PCM FIFO.
         BLOCK $1B00-$
+        IFDEF FASTPCM
+init_finish:
+        LD HL,$1C00
+        LD DE,$1C01
+        LD BC,255
+        LD (HL),0
+        LDIR
+        LD A,1
+        LD (DACON),A
+        LD A,$F3
+        LD (dac_service),A
+        LD A,$80
+        LD (READY),A
+        EI
+        JP main
+
+        BLOCK $1B60-$
+        INCLUDE "clock.i80"
+        IF $ > PCM0
+        ERROR "Clock overlaps voice state"
+        ENDIF
+        ; Startup runs from the idle FIFO before init_finish clears it.
+        BLOCK $1C00-$
+        ENDIF
 init:
         LD SP,$2000
         IM 1
@@ -1605,8 +1679,10 @@ pcm_init:
         LD (frame_fraction_add+1),A
         LD A,202
         LD (frame_fraction_base+1),A
+        IFNDEF FASTPCM
         LD A,110
         LD (frame_tick_samples+1),A
+        ENDIF
 timer_region_ready:
         CALL ym
         LD D,$27
@@ -1616,6 +1692,12 @@ timer_region_ready:
         LD E,$80
         CALL ym
         JP init_finish
+        IFDEF FASTPCM
+fast_boot_end:
+        IF $ > $1D00
+        ERROR "Boot code exceeds FIFO"
+        ENDIF
+        ELSE
 init_finish:
         LD HL,$1C00
         LD DE,$1C01
@@ -1640,6 +1722,7 @@ init_finish:
         ERROR "Mixer overlaps voice state"
         ENDIF
         ENDIF
+        ENDIF
         BLOCK $1D2C-$
 ; Shared fields end at byte 43; commands begin at byte 64.
         INCLUDE "music_restore.i80"
@@ -1652,6 +1735,7 @@ music_sync_prepare_direct:
         ; The dual driver moved both descriptors out of this page. MIXREAD
         ; at $1EA3 is live. The next routine must end before silence_channel.
         BLOCK $1EA4-$
+        IFNDEF FASTPCM
 mix_tick_budget:
         ; A is the tick backlog after consuming this tick. Poll every four
         ; mixed bytes when caught up, or six while another tick is waiting.
@@ -1662,6 +1746,7 @@ mix_tick_budget:
         ADD A,6
         LD (mix_width+1),A
         RET
+        ENDIF
 mix_tick_budget_end:
         IF $ > $1EB0
         ERROR "Mixer tick budget overlaps silence helper"

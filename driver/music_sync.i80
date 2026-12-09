@@ -12,6 +12,9 @@ SYNCCAPTURE EQU $1EED
 SYNCHEADLEFT EQU $1EEE
 SYNCFRONT EQU $1F73
 PATCHBUSY EQU $1F74
+        IFDEF FASTPCM
+music_sync_psg: JP music_sync_psg_direct
+        ELSE
 music_sync_ym:
         PUSH AF
         LD A,D
@@ -82,3 +85,4 @@ music_sync_arm_done:
         EX AF,AF'
         EI
         RET
+        ENDIF
