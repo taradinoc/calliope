@@ -113,6 +113,12 @@ channels_loop:
         OR A
         JP P,channels_selected
         AND $7F
+        IFDEF FASTPCM
+        ; Direct writes only need a refill poll. music_yield preserves BC/DE.
+        PUSH AF
+        CALL music_yield
+        POP AF
+        ELSE
         PUSH BC
         PUSH DE
         PUSH AF
@@ -121,6 +127,7 @@ channels_loop:
         POP AF
         POP DE
         POP BC
+        ENDIF
 channels_selected:
         LD IXL,A
         LD IXH,$19
@@ -135,12 +142,21 @@ channels_due:
         IFDEF FASTPCM
         JP fast_track
 channels_slow:
-        ENDIF
+        LD A,IXL
+        RLCA
+        RLCA
+        DEC A
+        LD L,A
+        LD H,PARTS/256
+channels_mapped:
+        CALL part_bind_record
+        ELSE
         LD A,IXL
         SUB $40
         RRCA
         RRCA
         CALL part_bind
+        ENDIF
         PUSH IX
         LD L,(IX+1)
         LD H,(IX+2)
@@ -188,8 +204,14 @@ channels_done:
         LD (SEQ),HL
         XOR A
         LD (SEQVALID),A
+        IFDEF FASTPCM
+        ; Direct YM and PSG hooks never switch to queued writes.
+        RST $08
+        RET
+        ELSE
         LD (SYNCCAPTURE),A
         JP music_sync_restore
+        ENDIF
 channels_primed:
         POP IX
         JR channels_restore

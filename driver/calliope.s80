@@ -1218,9 +1218,11 @@ frame_timer_wait:
         LD A,$3F
         ENDIF
         LD (DE),A
+        IFNDEF FASTPCM
         LD A,C
         ADD A,248
         LD (FRAMEFRONT),A
+        ENDIF
         PUSH HL
         LD HL,PENDING
         LD A,(HL)
@@ -1366,6 +1368,10 @@ music_sync_tl_wait:
         JR C,music_sync_tl_wait
         DI
         JP music_sync_port0
+        ENDIF
+        IFDEF FASTPCM
+        ; Keep the live clock out of logical voice records 6 through 9.
+        INCLUDE "clock.i80"
         ENDIF
 code_end:
         IF $ > $1700
@@ -1620,10 +1626,8 @@ init_finish:
         EI
         JP main
 
-        BLOCK $1B60-$
-        INCLUDE "clock.i80"
-        IF $ > PCM0
-        ERROR "Clock overlaps voice state"
+        IF PARTS+10*16 > PCM0
+        ERROR "Logical parts overlap PCM voice state"
         ENDIF
         ; Startup runs from the idle FIFO before init_finish clears it.
         BLOCK $1C00-$

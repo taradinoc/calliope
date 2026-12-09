@@ -412,14 +412,8 @@ class Packer:
 
 
 def fast_levels(manifest):
-    # The direct decoder uses the part index as the hardware FM slot.
-    fm = [f"fm{i}" for i in range(5)]
     if manifest.get("z80_schedule"):
         raise FormatError("Fast PCM requires channel streams")
-    for song in manifest.get("songs", []):
-        slots = [voice["slot"] for voice in song["voices"]]
-        if slots not in (fm, fm + ["pcm"]):
-            raise FormatError(f"{song['name']}: fast PCM requires fm0 through fm4 in order and optional pcm")
     source = Path(__file__).resolve().parents[2] / "driver/levels.i80"
     rows = [bytes(map(int, line.split()[1].split(","))) for line in source.read_text().splitlines()
             if line.strip().startswith("DB ")]
@@ -738,6 +732,8 @@ def _compile_bank(
                     item = dict(item, voices=default_voices(module, sub))
                 header_manifest["songs"].append(item)
             voices = item.get("voices", [])
+            if fast_pcm and category == "songs" and len(voices) > 10:
+                raise FormatError(f"{item['name']}: fast PCM supports at most 10 logical voices")
             if not 1 <= len(voices) <= 16:
                 raise FormatError("expected 1..16 logical voices")
             mapping = {}
@@ -756,9 +752,9 @@ def _compile_bank(
                     ch = integer(select, 0, len(module.channels) - 1, "channel")
                 slot = SLOTS.get(voice["slot"], -1)
                 kind = module.channels[ch][1]
-                channel_label = f"{ch + 1} Â· {kind.upper()} {module.channels[ch][2] + 1}"
+                channel_label = f"{ch + 1} · {kind.upper()} {module.channels[ch][2] + 1}"
                 if s.names[ch]:
-                    channel_label += " â€” " + s.names[ch]
+                    channel_label += " — " + s.names[ch]
                 if not (
                     (0 <= slot <= 4 and kind == "fm")
                     or (5 <= slot <= 7 and kind == "psg")

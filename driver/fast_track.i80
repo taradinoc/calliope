@@ -1,19 +1,32 @@
 ; Run the common FM stream directly from its mapped pattern. The normal
 ; decoder handles startup, restored/stolen channels and uncommon commands.
 ; IX points at the channel cursor. Caller saved the channel loop registers.
+        IF TRACKS != $1940
+        ERROR "Fast logical offsets require track cursors at $1940"
+        ENDIF
 fast_track:
         LD A,(PLAYING)
         DEC A
         JP NZ,channels_slow
+        ; IXL = $40 + 4*part. Two rotates produce 1 + 16*part.
+        ; Keep C physical for ownership, YM port, key mask and register.
+        ; All logical shadows below use IX, including shared FM slots.
         LD A,IXL
-        SUB $40
-        RRCA
-        RRCA
+        RLCA
+        RLCA
+        DEC A
+        LD L,A
+        LD H,PARTS/256
+        LD A,(HL)
         CP 5
-        JP NC,channels_slow
+        JP NC,channels_mapped
         LD C,A
+        INC L
+        INC L
+        INC L
+        BIT 0,(HL)
+        JP Z,channels_slow
         RST $08
-        ; The five fixed FM channels use matching part and slot indices.
         LD A,C
         OR $20
         LD L,A
@@ -21,23 +34,11 @@ fast_track:
         LD A,(HL)
         SET 4,L
         OR (HL)
+        LD L,MUTEMASK & 255
+        OR (HL)
+        LD L,FMATT & 255
+        OR (HL)
         JP NZ,channels_slow
-        LD A,(MUTEMASK)
-        OR A
-        JP NZ,channels_slow
-        LD A,(FMATT)
-        OR A
-        JP NZ,channels_slow
-        LD A,C
-        RLCA
-        RLCA
-        RLCA
-        RLCA
-        OR 3
-        LD L,A
-        LD H,$1B
-        BIT 0,(HL)
-        JP Z,channels_slow
         RST $08
         LD A,(IX+2)
         RLCA
@@ -67,15 +68,18 @@ fast_read:
         JR NC,fast_wait
         CP $37
         JR Z,fast_level
+        JR NC,fast_above_level
         CP $36
         JR Z,fast_pitch
         CP $11
         JP Z,fast_note
         CP $13
         JP Z,fast_off
+        JR fast_other
+fast_above_level:
         CP $60
-        JR C,fast_other
-        JP fast_lookup
+        JP NC,fast_lookup
+        JR fast_other
 fast_wait:
         CP $FD
         JR NC,fast_other
@@ -103,14 +107,12 @@ fast_tune:
         CALL fast_guard
         ; Keep logical frequency for later mask or SFX ownership changes.
         PUSH DE
-        LD A,C
+        LD A,IXL
         RLCA
         RLCA
-        RLCA
-        RLCA
-        ADD A,5
+        ADD A,4
         LD E,A
-        LD D,$1B
+        LD D,PARTS/256
         LD A,(HL)
         LD (DE),A
         INC E
@@ -144,16 +146,18 @@ fast_level:
 fast_levels:
         PUSH BC
         PUSH DE
-        LD A,C
+        LD A,IXL
         RLCA
         RLCA
-        RLCA
-        RLCA
-        ADD A,9
+        SET 3,A
         LD E,A
-        LD D,$1B
-        LD BC,5
-        LDIR
+        LD D,PARTS/256
+        ; BC is saved. Five unrolled copies avoid the repeat penalty.
+        LDI
+        LDI
+        LDI
+        LDI
+        LDI
         EX DE,HL
         LD A,L
         SUB 5
@@ -163,16 +167,34 @@ fast_levels:
         RST $08
         LD A,B
         ADD A,$40
-        CALL fast_write
+        DI
+        LD (DE),A
+        LD A,(HL)
+        INC E
+        LD (DE),A
+        DEC E
+        EI
         INC HL
         LD A,B
         ADD A,$44
-        CALL fast_write
+        DI
+        LD (DE),A
+        LD A,(HL)
+        INC E
+        LD (DE),A
+        DEC E
+        EI
         INC HL
         RST $08
         LD A,B
         ADD A,$48
-        CALL fast_write
+        DI
+        LD (DE),A
+        LD A,(HL)
+        INC E
+        LD (DE),A
+        DEC E
+        EI
         INC HL
         LD A,B
         ADD A,$4C
@@ -214,14 +236,12 @@ fast_key:
         PUSH HL
         PUSH AF
         RST $08
-        LD A,C
+        LD A,IXL
         RLCA
         RLCA
-        RLCA
-        RLCA
-        ADD A,7
+        ADD A,6
         LD L,A
-        LD H,$1B
+        LD H,PARTS/256
         POP AF
         LD (HL),0
         OR A

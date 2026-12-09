@@ -2,11 +2,12 @@
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from calliope.compiler import fast_levels, packed_pcm
+from calliope.compiler import compile_bank, fast_levels, packed_pcm
 from calliope.channel_stream import split
-from calliope.furnace import FormatError
+from calliope.furnace import Cell, FormatError, Module, Subsong, channel_list
 
 
 class FastPCM(unittest.TestCase):
@@ -15,15 +16,34 @@ class FastPCM(unittest.TestCase):
         self.assertEqual(packed_pcm(data, True), data)
         self.assertEqual(packed_pcm(data), bytes([128, 255, 0, 127]))
 
+    def layout(self, slots=None, active=()):
+        channels = channel_list([0x83, 3, 0x83])
+        song = Subsong(60, 4, [[0] for _ in channels], [""] * len(channels), [1])
+        # Silent cells exercise automatic mapping without an instrument.
+        patterns = {(0, i, 0): {0: Cell(note=180)} for i in active}
+        module = Module(248, "test", channels, [song], [], patterns, {}, 440, "")
+        item = dict(name="test", id=1, source="test.fur")
+        if slots is not None:
+            item["voices"] = [dict(channel=i, slot=slot) for i, slot in slots]
+        with patch("calliope.compiler.parse", return_value=module):
+            data, _, _ = compile_bank(dict(version=1, songs=[item]), base_dir=".",
+                                      pcm_timer=1018, fast_pcm=True)
+        entry = int.from_bytes(data[10:13], "little")
+        parts = int.from_bytes(data[entry+8:entry+11], "little")
+        count = data[entry+11] & 31
+        return list(data[parts:parts+4*count:4])
+
     def test_layout(self):
-        voices = [{"slot": f"fm{i}"} for i in range(5)]
-        manifest = {"songs": [{"name": "test", "voices": voices}]}
-        self.assertEqual(len(fast_levels(manifest)), 32)
-        voices.append({"slot": "pcm"})
-        self.assertEqual(len(fast_levels(manifest)), 32)
-        voices.reverse()
-        with self.assertRaises(FormatError):
-            fast_levels(manifest)
+        self.assertEqual(self.layout([(0, "fm4")]), [4])
+        self.assertEqual(self.layout(active=(1, 6, 9)), [1, 5, 8])
+        slots = [(5, "pcm"), (8, "tone0"), (4, "fm1"), (9, "noise"),
+                 (6, "tone2"), (7, "tone1"), (1, "fm4"), (2, "fm3"),
+                 (3, "fm0"), (0, "fm2")]
+        self.assertEqual(self.layout(slots), [9, 5, 1, 8, 7, 6, 4, 3, 0, 2])
+        with self.assertRaisesRegex(FormatError, "at most 10"):
+            self.layout(slots + [(10, "fm0")])
+        with self.assertRaisesRegex(FormatError, "unsupported source/slot"):
+            self.layout([(0, "noise")])
         with self.assertRaises(FormatError):
             fast_levels({"z80_schedule": True})
 

@@ -85,9 +85,20 @@ The sequencer sends common FM operations directly to the chip. The fast
 profile reserves opcodes $60 through $7F for the level table in
 `driver/levels.i80`. Rebuild driver and bank together when changing it.
 
-Use five song parts in slot order fm0 through fm4, optionally followed by
-pcm. This leaves room for the clock in Z80 RAM. Scheduled streams, PAL
-and looping samples are unsupported. Each converted sample must be
+Each song can use one to ten logical parts in any order. Omit `voices` to
+map active channels automatically, or assign FM, tone, noise and PCM slots
+explicitly. Silent slots need no placeholder. Parts may share a slot in
+mutually exclusive arrangements. Part masks follow manifest order.
+FM register writes use the physical slot while the sequencer retains pitch,
+gate and operator levels per logical part. The timer runs outside part RAM.
+More active parts and denser events still cost more Z80 time.
+
+Scheduled streams, PAL and looping samples are unsupported. Each converted sample must be
 smaller than 64 KiB and start on a 64-byte boundary. Conversion checks
 these constraints. For standalone conversion use `--mode fast --pcm-voices 2`.
-Use the standard profile for other mappings or looping samples.
+Use the standard profile for looping samples.
+
+Run `python tools/fast_layout_smoke.py --rom <fast-rom> --core <trace-dll>`
+with an NTSC ROM that starts Calliope and idles at its title. This checks
+sparse, reordered, shared and ten-part layouts with silent register probes
+in a temporary ROM. Profile the intended bank and gameplay separately.

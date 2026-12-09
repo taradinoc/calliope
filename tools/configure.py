@@ -190,7 +190,7 @@ def prepare(sgdk, header, out, driver_asm, hybrid=None, host_pcm=None, make_writ
             ("pan_restore_start", "pan_restore_end"),
         ]
         if config["pcm_timer"] == 1018:
-            ranges.extend([("pcm_priority", "pcm_priority_end"), ("clock_poll", "clock_end"),
+            ranges.extend([("pcm_priority", "pcm_priority_end"),
                            ("init", "fast_boot_end")])
         elif config["pcm_voices"] == 2:
             ranges.extend([("mix_byte", "mix_copy_end"), ("pcm_priority", "pcm_priority_end"),

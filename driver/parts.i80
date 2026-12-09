@@ -1,6 +1,6 @@
 ; Logical state: slot, group mask16, enabled, patch, FM frequency16/gate.
 ; PSG uses offsets 6..8 for latch/data/volume instead.
-; 16 bytes per voice leaves room for future effect state; 16 resident voices.
+; 16 bytes per voice. Dual PCM allows ten parts, single PCM allows sixteen.
 PARTS   EQU $1B00
         IF PARTS & $FF
         ERROR "Logical voice state must be page aligned"
@@ -63,6 +63,7 @@ part_bind:
         RLCA
         LD L,A
         LD H,PARTS/256
+part_bind_record:
         LD (CURPART),HL
         LD E,(HL)
         LD C,E
