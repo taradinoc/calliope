@@ -1193,8 +1193,8 @@ level_single_output:
         CALL ym
         JP decode
 ; Timer B is the audio clock; VBlank only provides an urgent DAC poll.
-; One B increment is 16128 master clocks. Fractional 55/56 (NTSC) or
-; 54/55 (PAL) periods average 59.9981/59.9999 Hz without video catch-up bursts.
+; One B increment is 16128 master clocks. Standard PAL uses 54/55 counts
+; for nominal 60 Hz. Fast PCM PAL uses 66/67 counts to track the display.
 frame_signal:
         LD A,(PALACC)
 frame_fraction_add:
@@ -1678,12 +1678,25 @@ pcm_init:
         OR A
         LD E,200
         JR Z,timer_region_ready
+        IFDEF FASTPCM
+        ; PAL video-rate profile: 313 * 3420 master clocks per display.
+        ; Timer B uses 16128 clocks per count: 66 + 95/256 counts per tick.
+        LD E,190
+        LD A,95
+        LD (frame_fraction_add+1),A
+        LD A,190
+        LD (frame_fraction_base+1),A
+        ; Each B count takes 8/3 DAC periods with Timer A at 1018.
+        LD A,253
+        LD (clock_fraction+1),A
+        LD A,176
+        LD (clock_samples+1),A
+        ELSE
         LD E,201
         LD A,251
         LD (frame_fraction_add+1),A
         LD A,202
         LD (frame_fraction_base+1),A
-        IFNDEF FASTPCM
         LD A,110
         LD (frame_tick_samples+1),A
         ENDIF

@@ -1,4 +1,4 @@
-; NTSC channel streams, five FM slots and optional drums. Signed PCM bank.
+; Regional channel streams, five FM slots and optional drums. Signed PCM bank.
         DEFINE MIX2 1
         DEFINE FASTPCM 1
 PCM_TIMER_A EQU 1018

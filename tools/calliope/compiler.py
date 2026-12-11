@@ -468,8 +468,8 @@ def _compile_bank(
         path = Path(manifest).resolve()
         m = load_manifest(path)
         dependencies = [str(path)]
-    if fast_pcm and (timer != 1018 or region != "ntsc"):
-        raise FormatError("Fast PCM requires NTSC and timer 1018")
+    if fast_pcm and timer != 1018:
+        raise FormatError("Fast PCM requires timer 1018")
     level_codes = fast_levels(m) if fast_pcm else None
     scheduled = m.get("z80_schedule", False) and timer == 1016
     header_manifest = dict(m, songs=[])

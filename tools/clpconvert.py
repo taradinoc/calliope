@@ -55,8 +55,8 @@ def compile_cached(manifest, region, cache_dir=None, mode=None, pcm_voices=1):
     inputs = {manifest, Path(__file__).resolve()}
     fast = mode == "fast" or (mode is None and TIMER_A == 1018 and pcm_voices == 2)
     if fast:
-        if pcm_voices != 2 or region != "ntsc":
-            raise FormatError("Fast PCM requires two voices and NTSC")
+        if pcm_voices != 2:
+            raise FormatError("Fast PCM requires two voices")
         inputs.add(Path(__file__).resolve().parents[1] / "driver/levels.i80")
     inputs.update(p.resolve() for p in Path(__file__).parent.glob("calliope/*.py"))
     inputs.update(

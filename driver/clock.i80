@@ -1,5 +1,5 @@
-; Timer B runs for 55 + 125/256 increments on average. Each increment
-; lasts 16/(1024-Timer A) DAC periods. Use an 8-bit fractional accumulator.
+; Each Timer B count lasts 16/(1024-Timer A) DAC periods. An 8-bit
+; accumulator distributes the fractional samples across sequencer ticks.
 ; Both timer and interrupt paths stop at the same FIFO position.
 clock_poll:
         CALL clock_field
@@ -19,10 +19,12 @@ clock_field:
         JR clock_field
 clock_budget:
         LD A,0
+clock_fraction:
         ADD A,248
         LD (clock_budget+1),A
         ; Carry adds the extra sample for this interval.
         LD A,C
+clock_samples:
         ADC A,147
         LD (clock_cursor),A
         ; The dual producer only advances the published frontier. Bypass

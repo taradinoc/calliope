@@ -291,8 +291,6 @@ def main():
         )
     except (ValueError, OSError) as e:
         p.exit(1, str(e) + "\n")
-    if config["pcm_timer"] == 1018 and a.region != "ntsc":
-        p.exit(1, "Fast PCM requires NTSC\n")
     if a.bank:
         os.environ["CALLIOPE_PCM_TIMER"] = str(config["pcm_timer"])
         from consumer import prepare_bank
