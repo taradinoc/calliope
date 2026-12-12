@@ -121,7 +121,7 @@ A mode change currently needs a note on the same row. An explicit 20xx writes th
 
 ## Music timing
 
-Music rates range from 25 to 120 Hz in 0.2 Hz steps on a nominal 60 Hz sequencer clock. The pure Z80 driver measures that clock with YM2612 Timer B. The fast two-voice PCM profile on PAL instead uses the PAL display rate, about 49.70 Hz. A nominal 60 Hz song advances at that display rate in this profile, and sequenced effects use the same clock. Timer A sets PCM playback separately. Compile the bank for the destination region so pitch conversion and PCM resampling account for the hardware clock.
+Music rates range from 25 to 120 Hz in 0.2 Hz steps on a nominal 60 Hz sequencer clock. The pure Z80 driver uses regional YM2612 Timer B periods to maintain that clock on both NTSC and PAL. Sequenced effects use the same clock. Timer A sets PCM playback separately. Compile the bank for the destination region so pitch conversion and PCM resampling account for the hardware clock.
 
 The converter accepts an initial 1..16-entry speed sequence, 09 groove/first-speed selection, 0F speed selection, C0..C3 direct Hz, and F0 BPM-derived Hz (value times 2/5). It reads GROV blocks from both supported formats. Zero speed values leave speed unchanged. Virtual tempo must be 1:1. Legacy speed selection with a nonuniform sequence is rejected, including sequences introduced by effects.
 

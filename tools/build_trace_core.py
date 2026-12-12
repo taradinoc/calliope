@@ -90,6 +90,36 @@ extern unsigned char work_ram[65536];
 static unsigned long long clp_audio_cycles[0x200000];
 static unsigned int clp_audio_flag;
 static int clp_audio_enabled;
+/* Measure linked HV-counter read sites on the emulator's unwrapped beam clock. */
+extern unsigned char reg[0x20];
+static unsigned int clp_fg_start_pc,clp_fg_alt_pc,clp_fg_end_pc,clp_fg_frame_clocks;
+static unsigned int clp_fg_peak,clp_fg_samples;
+static unsigned long long clp_fg_base,clp_fg_first;
+static int clp_fg_valid;
+__declspec(dllexport) void clp_foreground_set(unsigned int start,unsigned int alt,unsigned int end,unsigned int lines) {
+  clp_fg_start_pc=start;
+  clp_fg_alt_pc=alt;
+  clp_fg_end_pc=end;
+  clp_fg_frame_clocks=lines*3420;
+  clp_fg_peak=clp_fg_samples=clp_fg_valid=0;
+  clp_fg_base=0;
+}
+__declspec(dllexport) void clp_foreground_next_display(void) { clp_fg_base+=clp_fg_frame_clocks; }
+__declspec(dllexport) unsigned int clp_foreground_scanlines(void) { return clp_fg_peak; }
+__declspec(dllexport) unsigned int clp_foreground_samples(void) { return clp_fg_samples; }
+static void clp_foreground_boundary(unsigned int pc) {
+  if (pc==clp_fg_start_pc || pc==clp_fg_alt_pc) {
+    clp_fg_valid=!!(reg[1]&0x40);
+    clp_fg_first=(clp_fg_base+m68k.cycles)/3420;
+  } else if (pc==clp_fg_end_pc) {
+    if (clp_fg_valid && (reg[1]&0x40)) {
+      unsigned int elapsed=(clp_fg_base+m68k.cycles)/3420-clp_fg_first;
+      if (elapsed>clp_fg_peak) clp_fg_peak=elapsed;
+      ++clp_fg_samples;
+    }
+    clp_fg_valid=0;
+  }
+}
 /* Optional complete-update observer; no cartridge instructions or RAM writes. */
 typedef void (*clp_update_fn)(unsigned int,unsigned int);
 static clp_update_fn clp_update_callback;
@@ -121,7 +151,7 @@ __declspec(dllexport) const unsigned long long* clp_audio_profile_cycles(void) {
 """)
     anchor='  while (m68k.cycles < cycles)\n  {'
     assert anchor in main_cpu
-    main_cpu=main_cpu.replace(anchor,anchor+'\n    unsigned int clp_start=m68k.cycles, clp_pc=REG_PC;\n    unsigned int clp_audio_active=clp_audio_enabled && (work_ram[clp_audio_flag]|work_ram[clp_audio_flag+1]);\n    clp_update_boundary(clp_pc);')
+    main_cpu=main_cpu.replace(anchor,anchor+'\n    unsigned int clp_start=m68k.cycles, clp_pc=REG_PC;\n    unsigned int clp_audio_active=clp_audio_enabled && (work_ram[clp_audio_flag]|work_ram[clp_audio_flag+1]);\n    clp_update_boundary(clp_pc);\n    if (clp_fg_end_pc) clp_foreground_boundary(clp_pc);')
     anchor='    m68ki_instruction_jump_table[REG_IR]();\n    USE_CYCLES(CYC_INSTRUCTION[REG_IR]);'
     assert main_cpu.count(anchor)==1
     main_cpu=main_cpu.replace(anchor,anchor+'\n    if (clp_audio_active && clp_pc<0x400000) clp_audio_cycles[clp_pc>>1] += m68k.cycles-clp_start;\n    if (clp_update_active && clp_pc<0x400000) clp_update_cycles[clp_pc>>1] += m68k.cycles-clp_start;')

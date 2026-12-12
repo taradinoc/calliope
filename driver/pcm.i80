@@ -753,7 +753,6 @@ dac_irq:
         LD A,(clock_cursor)
         CP C
         JR Z,dac_irq_done
-dac_irq_sample:
         ENDIF
         LD A,IYH
         CP C

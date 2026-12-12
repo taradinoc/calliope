@@ -5,18 +5,24 @@ clock_poll:
         CALL clock_field
         JP frame_signal
 
-; Alternate registers are active. Finish any late writes before opening
-; the next interval. dac_irq_sample returns with main registers active.
+; Alternate registers are active. Keep them live across catch-up writes
+; and check the published FIFO position once for each sample.
 clock_field:
         LD A,(clock_cursor)
+        LD IYL,A
+clock_catch_up:
+        LD A,IYL
         CP C
         JR Z,clock_budget
         LD A,IYH
         CP C
         JR Z,clock_empty
-        CALL dac_irq_sample
-        EXX
-        JR clock_field
+        LD A,(BC)
+        INC C
+        XOR $80
+        LD (HL),$2A
+        LD (DE),A
+        JR clock_catch_up
 clock_budget:
         LD A,0
 clock_fraction:
