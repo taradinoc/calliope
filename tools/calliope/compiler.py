@@ -2,6 +2,7 @@
 BGM1 revisions 12/13 are version-bound; unsupported used effects fail closed.
 """
 
+from collections import Counter
 from dataclasses import asdict, replace
 from pathlib import Path
 import hashlib
@@ -40,7 +41,7 @@ from .volume import (
     options as slide_options,
     validate_loop_entry as validate_volume_loop,
 )
-from .channel_stream import split as split_channels
+from . import channel_stream
 from .music_schedule import prepare as schedule_music
 from .marker_advance import advance as advance_markers
 from .panning import EFFECTS as PAN_EFFECTS, row as row_pan
@@ -422,6 +423,13 @@ def fast_levels(manifest):
     return {b"\x37" + row: bytes([0x60 + i]) for i, row in enumerate(rows)}
 
 
+def select_levels(counts, defaults):
+    """Rank whole FM commands, breaking ties in byte order. Fill unused slots."""
+    ranked = sorted(counts, key=lambda op: (-counts[op], op))[:32]
+    rows = list(dict.fromkeys([*ranked, *defaults]))[:32]
+    return {op: bytes([0x60 + i]) for i, op in enumerate(rows)}
+
+
 def packed_pcm(data, fast_pcm=False):
     if fast_pcm:
         return bytes(data)  # Saturating signed mixer biases the final DAC write.
@@ -434,14 +442,14 @@ def ptr(n):
 
 
 def compile_bank(
-    manifest, region="ntsc", *, base_dir=None, pcm_timer=None, progress=None, fast_pcm=False
+    manifest, region="ntsc", *, base_dir=None, pcm_timer=None, progress=None, fast_pcm=False, optimize_levels=False
 ):
     """Compile a path or an in-memory document without writing source files."""
     source = [None if isinstance(manifest, dict) else Path(manifest).resolve()]
     try:
         return _compile_bank(
             manifest, region, base_dir=base_dir, pcm_timer=pcm_timer,
-            progress=progress, source_context=source, fast_pcm=fast_pcm,
+            progress=progress, source_context=source, fast_pcm=fast_pcm, optimize_levels=optimize_levels,
         )
     except FormatError as error:
         if source[0] is None or str(error).startswith(str(source[0]) + ":"):
@@ -451,7 +459,7 @@ def compile_bank(
 
 def _compile_bank(
     manifest, region="ntsc", *, base_dir=None, pcm_timer=None, progress=None,
-    source_context, fast_pcm=False,
+    source_context, fast_pcm=False, optimize_levels=False,
 ):
     if region not in ("ntsc", "pal"):
         raise FormatError("invalid region")
@@ -470,7 +478,11 @@ def _compile_bank(
         dependencies = [str(path)]
     if fast_pcm and timer != 1018:
         raise FormatError("Fast PCM requires timer 1018")
+    if optimize_levels and not fast_pcm:
+        raise FormatError("Automatic level codes require fast PCM")
     level_codes = fast_levels(m) if fast_pcm else None
+    level_counts = Counter()
+    pending_songs = []
     scheduled = m.get("z80_schedule", False) and timer == 1016
     header_manifest = dict(m, songs=[])
     pack = Packer()
@@ -482,6 +494,10 @@ def _compile_bank(
     sample_details = {}
     sample_references = set()
     debug = []
+
+    def pack_order(patterns):
+        addresses = [pack.add(pattern, alignment=16) for pattern in patterns]
+        return pack.add(b"".join(ptr(address) for address in addresses))
 
     def pack_effect(stream, item, module, sub, channels):
         stream, loop = apply_loop(stream, item, module, sub, channels)
@@ -903,6 +919,8 @@ def _compile_bank(
                 if category == "songs"
                 else 0
             )
+            synchronized = 9 in mapping.values()
+            event_part = max((i for i, slot in enumerate(mapping.values()) if slot != 9), default=0)
             terminals = []
             channel_ends = {}
             finished_channels = set()
@@ -1723,33 +1741,31 @@ def _compile_bank(
                 streams.append(compiled)
                 terminal = OP_END if stopped else OP_PATTERN_END
                 terminals.append(terminal)
-                if category == "songs" and not marker_advance and not scheduled:
-                    addresses = [
-                        pack.add(pattern, alignment=16)
-                        for pattern in split_channels(
-                            compiled, len(voices), terminal, 9 in mapping.values(),
-                            max((i for i, slot in enumerate(mapping.values()) if slot != 9), default=0),
-                            level_codes=level_codes
-                        )
-                    ]
-                    orders.append(
-                        pack.add(b"".join(ptr(address) for address in addresses))
-                    )
-                elif category == "sfx":
+                if category == "sfx":
                     orders.append(pack.add(compiled + bytes((terminal,))))
+                elif not (marker_advance or scheduled or optimize_levels):
+                    orders.append(pack_order(channel_stream.split(
+                        compiled, len(voices), terminal, synchronized, event_part, level_codes
+                    )))
                 if stopped:
                     break
-            if category == "songs" and (marker_advance or scheduled):
+            if category == "songs" and (marker_advance or scheduled or optimize_levels):
                 if marker_advance:
                     streams = advance_markers(streams, marker_advance, flow.loop)
-                event_part = max((i for i, slot in enumerate(mapping.values()) if slot != 9), default=0)
-                patterns = schedule_music(streams, list(mapping.values()), terminals,
-                                          9 in mapping.values(), event_part, flow.loop) if scheduled else [
-                    split_channels(compiled, len(voices), terminal, 9 in mapping.values(), event_part, level_codes)
-                    for compiled, terminal in zip(streams, terminals)]
-                for group in patterns:
-                    addresses = [pack.add(pattern, alignment=16) for pattern in group]
-                    orders.append(pack.add(b"".join(ptr(address) for address in addresses)))
+                if scheduled:
+                    patterns = schedule_music(streams, list(mapping.values()), terminals,
+                                              synchronized, event_part, flow.loop)
+                    orders = [pack_order(group) for group in patterns]
+                else:
+                    for compiled, terminal in zip(streams, terminals):
+                        packets, ticks = channel_stream.partition(compiled, len(voices), synchronized, event_part)
+                        if optimize_levels:
+                            # Count only instructions, never matching bytes inside operands.
+                            level_counts.update(bytes(op) for packet in packets
+                                                for _, op in packet if op[0] == 0x37)
+                            orders.append((packets, ticks, terminal))
+                        else:
+                            orders.append(pack_order(channel_stream.encode(packets, ticks, terminal, level_codes)))
             if category == "sfx":
                 effect_kind = "mixed" if sfx_kind == "mixed" else ("multi_fm" if "resource_mask" in item else "fm_group") if len(channels) > 1 else "fm"
                 mask = (
@@ -1789,7 +1805,13 @@ def _compile_bank(
                     }
                 )
                 continue
-            table = pack.add(b"".join(ptr(p) for p in orders))
+            if optimize_levels:
+                # Keep the order count for the descriptor. Fill its pointer once
+                # the whole soundtrack has contributed to the shared dictionary.
+                pending_songs.append(orders)
+                table = 0
+            else:
+                table = pack.add(b"".join(ptr(p) for p in orders))
             loop = flow.loop
             if loop is not None:
                 for ch in mapping:
@@ -1997,6 +2019,12 @@ def _compile_bank(
     source_context[0] = path
     if timer == 1020 and len(patches) > 63:
         raise FormatError("hybrid bank exceeds 63 resident FM patches")
+    if optimize_levels:
+        level_codes = select_levels(level_counts, level_codes)
+        for i, orders in enumerate(pending_songs):
+            addresses = [pack_order(channel_stream.encode(*order, level_codes)) for order in orders]
+            table = pack.add(b"".join(ptr(address) for address in addresses))
+            songs[i] = songs[i][:4] + ptr(table) + songs[i][7:]
     patchaddr = pack.add(b"".join(patches) if patches else bytes(32))
     songaddr = pack.add(b"".join(songs))
     descriptors = []
@@ -2062,6 +2090,10 @@ def _compile_bank(
         "dependencies": sorted(set(dependencies)),
         "rows": debug,
     }
+    if optimize_levels:
+        report["level_dictionary"] = [list(op[1:]) for op in level_codes]
+        report["level_commands"] = sum(level_counts.values())
+        report["level_shortcuts"] = sum(level_counts[op] for op in level_codes)
     if fast_pcm:
         samples = [(s["offset"], s["bytes"], s["loop"]) for s in sample_report]
         samples.extend((e["offset"], e["length"], e["info"]["loop"])

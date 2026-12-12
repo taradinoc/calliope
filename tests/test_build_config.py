@@ -46,6 +46,52 @@ class BuildConfig(unittest.TestCase):
         with self.assertRaises(ValueError):
             resolve(SDK, self.header, hybrid=0, pcm_voices=1, fast_pcm=1)
 
+    def test_fast_bank_drives_assembly_and_cache(self):
+        from clpconvert import compile_cached
+        from unittest.mock import patch
+
+        out = self.root / "paired"
+        manifest = self.root / "music.json"
+        song = dict(id=1, name="ring", source=str(ROOT / "examples/fm_ring.fur"),
+                    voices=[dict(channel=0, slot="fm0")])
+        manifest.write_text(json.dumps(dict(version=1, songs=[song])))
+        options = dict(hybrid=0, pcm_voices=2, fast_pcm=1)
+        with patch.dict(os.environ):
+            prepare(SDK, self.header, out, None, **options)
+            original = (out / "driver.bin").read_bytes()
+            config = prepare(SDK, self.header, out, None, bank=manifest, **options)
+            bank = (out / "bank.bin").read_bytes()
+            driver = (out / "driver.bin").read_bytes()
+            rows = config["level_dictionary"]
+            self.assertEqual(driver[0x1a00:0x1aa0], b"".join(map(bytes, rows)))
+            self.assertEqual(driver[:0x1a00] + driver[0x1aa0:], original[:0x1a00] + original[0x1aa0:])
+            self.assertNotEqual(driver, original)
+            args = (manifest, "ntsc", out / "cache", "fast", 2)
+            self.assertTrue(compile_cached(*args, optimize_levels=True)[3])
+            fixed, _, _, hit = compile_cached(*args)
+            self.assertFalse(hit)
+
+            from sequencer_study import tokens, WIDTHS
+
+            def channel(data):
+                def ptr(i):
+                    return int.from_bytes(data[i:i+3], "little")
+                song = ptr(10)
+                orders = ptr(song + 4)
+                first_order = ptr(orders)
+                return tokens(data, ptr(first_order + 3))
+
+            with patch.dict(WIDTHS, dict.fromkeys(range(0x60, 0x80), 0)):
+                compressed = channel(bank)
+                self.assertIn(bytes([0x60]), compressed)
+                expanded = tuple(bytes([0x37, *rows[op[0] - 0x60]])
+                                 if 0x60 <= op[0] < 0x80 else op for op in compressed)
+                self.assertEqual(expanded, channel(fixed))
+            pal = prepare(SDK, self.header, out, None, bank=manifest, region="pal", **options)
+            self.assertEqual(pal["level_dictionary"], rows)
+            prepare(SDK, self.header, out, None, **options)
+            self.assertEqual((out / "driver.bin").read_bytes(), original)
+
     def test_invalid_modes_rejected(self):
         for defines in ('#define CALLIOPE_HYBRID typo\n','#define CALLIOPE_HYBRID 2\n','#define CALLIOPE_HYBRID 0\n#define CALLIOPE_HOST_PCM 1\n','#define CALLIOPE_HOST_PCM -1\n'):
             self.header.write_text(defines)

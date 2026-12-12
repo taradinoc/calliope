@@ -33,6 +33,19 @@ class Finalize(unittest.TestCase):
         self.fixture(size=32768+16);self.reject('header.*0x008000..0x008020.*32,784-byte')
     def test_whole_bank_outside_rom_reports_excess(self):
         self.fixture(size=32768+32);self.reject('bank clp_bank.*64 bytes.*32 bytes')
+    def test_mismatched_level_dictionary_rejected_before_checksum(self):
+        self.fixture()
+        config = json.loads(self.config.read_text())
+        config["level_dictionary"] = [[i, 1, 2, 3, 15] for i in range(32)]
+        self.config.write_text(json.dumps(config))
+        self.reject("Missing driver symbol")
+        self.symbols.write_text(self.symbols.read_text() + "00001000 T clp_driver\n")
+        self.reject("level dictionary does not match")
+        data = bytearray(self.rom.read_bytes())
+        data[0x2a00:0x2aa0] = b"".join(map(bytes, config["level_dictionary"]))
+        self.rom.write_bytes(data)
+        finalize(self.rom, self.symbols, self.config, "clp_bank")
+
     def test_valid_bank_still_finalizes_header_and_checksum(self):
         self.fixture();finalize(self.rom,self.symbols,self.config,'clp_bank');data=self.rom.read_bytes()
         self.assertEqual(data[32768:],self.bank);self.assertEqual(int.from_bytes(data[0x1a4:0x1a8],'big'),len(data)-1)

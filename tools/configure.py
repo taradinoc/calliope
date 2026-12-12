@@ -100,10 +100,24 @@ def resolve(sgdk, header, hybrid=None, host_pcm=None, pcm_voices=None, fast_pcm=
     }
 
 
-def prepare(sgdk, header, out, driver_asm, hybrid=None, host_pcm=None, make_writer=write, pcm_voices=None, fast_pcm=None):
+def prepare(sgdk, header, out, driver_asm, hybrid=None, host_pcm=None, make_writer=write, pcm_voices=None, fast_pcm=None, *,
+            bank=None, region="ntsc", symbol="clp_bank"):
     config = resolve(sgdk, header, hybrid, host_pcm, pcm_voices, fast_pcm)
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
+    levels = b""
+    if bank:
+        os.environ["CALLIOPE_PCM_TIMER"] = str(config["pcm_timer"])
+        from consumer import prepare_bank
+
+        fast = config["pcm_timer"] == 1018
+        report = prepare_bank(bank, out, region, config["hybrid"], symbol, config["pcm_voices"],
+                              fast_pcm=fast, optimize_levels=fast)
+        config["region"] = region
+        if fast:
+            rows = report["level_dictionary"]
+            config["level_dictionary"] = rows
+            levels = b"".join(bytes(row) for row in rows)
     assembler = sgdk_tool(sgdk, "sjasm")
     sources = sorted(
         p for p in (ROOT / "driver").iterdir() if p.suffix in (".s80", ".i80")
@@ -112,6 +126,7 @@ def prepare(sgdk, header, out, driver_asm, hybrid=None, host_pcm=None, make_writ
         config["driver"].encode()
         + str(assembler).encode()
         + assembler.read_bytes()
+        + levels
         + b"".join(p.name.encode() + p.read_bytes() for p in sources)
     ).hexdigest()
     stamp = out / "calliope_driver.cache.json"
@@ -133,11 +148,22 @@ def prepare(sgdk, header, out, driver_asm, hybrid=None, host_pcm=None, make_writ
     if not hit:
         with tempfile.TemporaryDirectory(prefix="calliope-asm-", dir=out) as temporary:
             tmp = Path(temporary)
+            driver_dir = ROOT / "driver"
+            if levels:
+                # Keep relative INCLUDE resolution private to this build, even
+                # when other projects are assembling the same driver in parallel.
+                driver_dir = tmp.resolve()
+                for source in sources:
+                    if source.name != "levels.i80":
+                        (driver_dir / source.name).write_bytes(source.read_bytes())
+                (driver_dir / "levels.i80").write_text(
+                    "".join("        DB " + ",".join(map(str, row)) + "\n" for row in rows)
+                )
             result = subprocess.run(
                 [
                     str(assembler),
-                    "-i" + str(ROOT / "driver"),
-                    str(ROOT / "driver" / config["driver"]),
+                    "-i" + str(driver_dir),
+                    str(driver_dir / config["driver"]),
                     str(tmp / "driver.bin"),
                     str(tmp / "driver.lst"),
                 ],
@@ -165,6 +191,8 @@ def prepare(sgdk, header, out, driver_asm, hybrid=None, host_pcm=None, make_writ
             )
             + "\n",
         )
+    if levels and image.read_bytes()[0x1A00:0x1AA0] != levels:
+        raise ValueError("Assembled driver level dictionary differs from the bank")
     timer_source = (
         ROOT / "driver" / (config["driver"] if config["hybrid"] or config["pcm_timer"] == 1018 else "pcm.i80")
     )
@@ -288,22 +316,10 @@ def main():
             a.host_pcm,
             make_writer=pending_make.__setitem__,
             pcm_voices=a.pcm_voices, fast_pcm=a.fast_pcm,
+            bank=a.bank, region=a.region, symbol=a.symbol,
         )
     except (ValueError, OSError) as e:
         p.exit(1, str(e) + "\n")
-    if a.bank:
-        os.environ["CALLIOPE_PCM_TIMER"] = str(config["pcm_timer"])
-        from consumer import prepare_bank
-
-        try:
-            prepare_bank(a.bank, a.output_dir, a.region, config["hybrid"], a.symbol, config["pcm_voices"],
-                         fast_pcm=config["pcm_timer"] == 1018)
-        except (ValueError, OSError) as e:
-            p.exit(1, str(e) + "\n")
-        config["region"] = a.region
-        write(
-            a.output_dir / "calliope_config.json", json.dumps(config, indent=2) + "\n"
-        )
     if a.source_wrappers:
         wrapper = a.source_wrappers
         write(

@@ -7,12 +7,13 @@ import re
 from clpconvert import atomic, compile_cached
 
 
-def prepare_bank(manifest, output, region, hybrid, symbol, pcm_voices=1, fast_pcm=False):
+def prepare_bank(manifest, output, region, hybrid, symbol, pcm_voices=1, fast_pcm=False, *, optimize_levels=False):
     if not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", symbol):
         raise ValueError("Bank symbol must be a C identifier")
     output = Path(output)
     data, report, header, _ = compile_cached(
-        manifest, region, output / "cache", "fast" if fast_pcm else "hybrid" if hybrid else "z80", pcm_voices
+        manifest, region, output / "cache", "fast" if fast_pcm else "hybrid" if hybrid else "z80", pcm_voices,
+        optimize_levels=optimize_levels,
     )
     outputs = {
         (output / name).resolve()
@@ -42,6 +43,7 @@ def prepare_bank(manifest, output, region, hybrid, symbol, pcm_voices=1, fast_pc
         ("bank.json", (json.dumps(report, indent=2) + "\n").encode()),
     ):
         atomic(output / name, content)
+    return report
 
 
 def finalize(rom, symbols, config, symbol):
@@ -90,6 +92,14 @@ def finalize(rom, symbols, config, symbol):
         )
     if data[address : address + len(bank)] != bank:
         raise ValueError("Linked bank contents differ from the prepared bank")
+    if "level_dictionary" in settings:
+        driver = re.search(r"^([0-9a-fA-F]+)\s+\w\s+clp_driver$", Path(symbols).read_text(), re.M)
+        if not driver:
+            raise ValueError("Missing driver symbol: clp_driver")
+        offset = int(driver[1], 16) + 0x1A00
+        expected = b"".join(bytes(row) for row in settings["level_dictionary"])
+        if len(expected) != 160 or data[offset:offset + 160] != expected:
+            raise ValueError(f"Linked driver level dictionary does not match bank {symbol}")
     if len(data) % 2:
         raise ValueError("Cartridge ROM has odd length")
     data[0x1A4:0x1A8] = (len(data) - 1).to_bytes(4, "big")

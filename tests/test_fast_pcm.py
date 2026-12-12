@@ -47,6 +47,20 @@ class FastPCM(unittest.TestCase):
         with self.assertRaises(FormatError):
             fast_levels({"z80_schedule": True})
 
+    def test_frequency_ranking_and_fallback(self):
+        from calliope.compiler import select_levels
+
+        defaults = fast_levels({})
+        self.assertEqual(select_levels({}, defaults), defaults)
+        ops = [bytes((0x37, n, 1, 2, 3, 12)) for n in range(34)]
+        counts = dict.fromkeys(reversed(ops), 1)
+        counts[ops[-1]] = 5
+        table = select_levels(counts, defaults)
+        self.assertEqual(list(table), [ops[-1], *ops[:31]])
+        raw = bytes((0x14, 0)) + b"".join(op[:1] + bytes(1) + op[1:] for op in ops)
+        stream = split(raw, 1, 0xff, level_codes=table)[1]
+        self.assertEqual(stream, bytes(range(0x61, 0x80)) + ops[31] + ops[32] + bytes((0x60, 0xfd)))
+
     def test_levels(self):
         table = fast_levels({})
         for operation, code in table.items():

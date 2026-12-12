@@ -8,6 +8,11 @@ WIDTHS = {**LENGTHS, 0: 1, 0x38: 1, 0x39: 1}
 
 
 def split(commands, count, terminal, synchronized=False, event_part=None, level_codes=None):
+    packets, ticks = partition(commands, count, synchronized, event_part)
+    return encode(packets, ticks, terminal, level_codes)
+
+
+def partition(commands, count, synchronized=False, event_part=None):
     packets = [[] for _ in range(count + 1)]
     part = None
     tick = 0
@@ -42,6 +47,10 @@ def split(commands, count, terminal, synchronized=False, event_part=None, level_
             if op in (0x10, 0x11, 0x13, 0x16, 0x36, 0x37):
                 operation = operation[:1] + operation[2:]
         packets[destination].append((tick, operation))
+    return packets, tick
+
+
+def encode(packets, tick, terminal, level_codes):
     streams = []
     for index, packet in enumerate(packets):
         stream = CommandStream(compact=True)

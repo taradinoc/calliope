@@ -48,7 +48,7 @@ def atomic(path, data):
             os.unlink(tmp)
 
 
-def compile_cached(manifest, region, cache_dir=None, mode=None, pcm_voices=1):
+def compile_cached(manifest, region, cache_dir=None, mode=None, pcm_voices=1, *, optimize_levels=False):
     """One immutable cache record per content key; publish only complete results."""
     manifest = Path(manifest).resolve()
     m = load_manifest(manifest)
@@ -74,7 +74,7 @@ def compile_cached(manifest, region, cache_dir=None, mode=None, pcm_voices=1):
         raise FormatError("Two PCM voices require the pure-Z80 timer (1016)")
     key = hashlib.sha256(
         json.dumps(
-            {"inputs": hashes, "region": region, "pcm_timer": timer, "pcm_voices": pcm_voices}, sort_keys=True
+            {"inputs": hashes, "region": region, "optimize_levels": optimize_levels, "pcm_timer": timer, "pcm_voices": pcm_voices}, sort_keys=True
         ).encode()
     ).hexdigest()
     cache = Path(cache_dir) / f"{key}.json" if cache_dir is not None else None
@@ -90,7 +90,7 @@ def compile_cached(manifest, region, cache_dir=None, mode=None, pcm_voices=1):
                 return data, payload["report"], payload["header"], True
         except (OSError, ValueError, KeyError, TypeError):
             pass  # A damaged cache is expendable; the source remains authoritative.
-    data, report, header = compile_bank(manifest, region, pcm_timer=timer, fast_pcm=fast)
+    data, report, header = compile_bank(manifest, region, pcm_timer=timer, fast_pcm=fast, optimize_levels=optimize_levels)
     if pcm_voices == 2:
         directory = int.from_bytes(data[10:13], "little")
         for offset in range(directory, directory + data[6] * 24, 24):

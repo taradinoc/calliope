@@ -82,8 +82,19 @@ The default remains the general driver. Fast PCM uses Timer A = 1018
 (8,877.84 Hz), a 256-byte FIFO and a signed saturating mixer. Timer B
 budgets 4,735 DAC writes every 32 ticks. Late writes can bunch together.
 The sequencer sends common FM operations directly to the chip. The fast
-profile reserves opcodes $60 through $7F for the level table in
-`driver/levels.i80`. Rebuild driver and bank together when changing it.
+profile reserves opcodes $60 through $7F for FM level changes. When
+`CALLIOPE_BANK` is set, the build counts each combination of four operator
+levels and the operator mask across the compiled song orders. The 32 most
+frequent combinations take one byte each instead of six. Ties use byte
+order. The count includes repeated orders before pattern sharing and
+excludes sound effects. Playback uses the existing 160-byte Z80 table.
+
+The build assembles a private copy of the table and verifies it against
+the linked driver. See `level_dictionary`, `level_commands` and
+`level_shortcuts` in `bank.json` for the selected rows and coverage.
+Rebuild the driver and bank together. Regional banks sharing a driver
+must use the same table. Standalone conversions and drivers built without
+a bank retain `driver/levels.i80`, which also fills unused entries.
 
 Each song can use one to ten logical parts in any order. Omit `voices` to
 map active channels automatically, or assign FM, tone, noise and PCM slots
